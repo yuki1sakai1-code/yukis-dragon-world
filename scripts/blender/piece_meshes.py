@@ -155,8 +155,16 @@ class DragonSculptor:
         uv_zone: tuple[float, float] = UV_ZONE_SCALES,
         v_repeats: int = 1,
         part_id: int = PART_UPPER_BODY,
-        part_ids: list[int] | None = None,
         smooth: bool = True,
+        isotropic_scales: bool = False,
+        scale_reverse: bool = False,
+        flank_down_rings: int = 0,
+        flank_u_offset: float = 0.02,
+        part_ids: list[int] | None = None,
+        u_seam_shift: int = 0,
+        iso_u_cols: int | None = None,
+        iso_neck_split_ring: int | None = None,
+        iso_neck_u_cols: int | None = None,
     ) -> list[tuple[Vector, Vector, Vector]]:
         """
         Watertight parallel-transport (Bishop frame) tube along 3D curve stations:
@@ -190,6 +198,7 @@ class DragonSculptor:
         end_ring_count = n_pts - 1 if sharp_tip else n_pts
 
         for i in range(n_pts):
+            pid_i = part_ids[i] if part_ids is not None else part_id
             pt, rx, ry = stations[i]
             ti = tangents[i]
             if i > 0:
@@ -202,7 +211,6 @@ class DragonSculptor:
             if i >= end_ring_count:
                 continue
 
-            pid_i = part_ids[i] if part_ids is not None else part_id
             ring_mod = 1.0 + ring_ridge_amp * (1.0 if (i % 2 == 0) else -1.0)
             rx_e = max(rx * ring_mod, 0.0018)
             ry_e = max(ry * ring_mod, 0.0018)
@@ -226,17 +234,202 @@ class DragonSculptor:
         avg_r = sum(0.5 * (st[1] + st[2]) for st in stations) / float(len(stations))
         u_span = max(0.32, min(1.0, avg_r / 0.145)) if uv_zone == UV_ZONE_SCALES else 1.0
 
-        for i in range(len(rings) - 1):
-            r0, r1 = rings[i], rings[i + 1]
-            for s in range(segs):
-                sn = (s + 1) % segs
-                u0 = (s / float(segs)) * u_span
-                u1 = ((s + 1) / float(segs)) * u_span
-                self._add_face(
-                    [r0[s][0], r0[sn][0], r1[sn][0], r1[s][0]],
-                    [(u0, r0[s][1]), (u1, r0[sn][1]), (u1, r1[sn][1]), (u0, r1[s][1])],
-                    smooth=smooth,
-                )
+        if isotropic_scales and uv_zone == UV_ZONE_SCALES and len(rings) >= 2:
+            # Uniform physical dragon-scale sizing across thick torso and slender limbs (~5.6cm/tile),
+            # with downward-pointing shingling everywhere (limbs, neck, AND horizontal belly/croup flanks).
+            scale_m = 0.056
+            m_per_cycle = 2.0 * scale_m
+            cycle_v = 2.0 / 34.0
+            s_top = 0.024
+
+            perims_all = [
+                sum((r[(s + 1) % segs][0].co - r[s][0].co).length for s in range(segs))
+                for r in rings
+            ]
+            med_perim = sorted(perims_all)[len(perims_all) // 2]
+            cols_main = (
+                max(4, min(16, int(iso_u_cols)))
+                if iso_u_cols is not None
+                else max(4, min(16, int(round(med_perim / scale_m))))
+            )
+            cols_neck = (
+                max(4, min(16, int(iso_neck_u_cols)))
+                if iso_neck_u_cols is not None
+                else cols_main
+            )
+
+            cum_d = [0.0]
+            for i in range(len(rings) - 1):
+                r0, r1 = rings[i], rings[i + 1]
+                ds_i = sum((r1[s][0].co - r0[s][0].co).length for s in range(segs)) / float(segs)
+                cum_d.append(cum_d[-1] + max(1e-4, ds_i))
+
+            n_flank_segs = min(len(rings) - 1, max(0, flank_down_rings))
+            if n_flank_segs > 0 and segs >= 8 and segs % 4 == 0:
+                q_half = segs // 2
+                s_top_idx = segs // 4
+                # Average arc distance descending from dorsal ridge (k=0) to ventral keel (k=q_half)
+                # Exclude pinched tail-root ring 0 so horizontal barrel arc spacing stays true to ribcage height
+                flank_i_lo = 1 if n_flank_segs >= 2 else 0
+                flank_i_cnt = max(1, (n_flank_segs + 1) - flank_i_lo)
+                mean_down = [0.0] * (q_half + 1)
+                for side_sign in (-1, 1):
+                    for k in range(q_half):
+                        d_acc = 0.0
+                        for i_f in range(flank_i_lo, n_flank_segs + 1):
+                            sa = (s_top_idx + side_sign * k) % segs
+                            sb = (s_top_idx + side_sign * (k + 1)) % segs
+                            d_acc += (rings[i_f][sb][0].co - rings[i_f][sa][0].co).length
+                        mean_down[k + 1] += (d_acc / float(flank_i_cnt)) * 0.5
+                for k in range(q_half):
+                    mean_down[k + 1] += mean_down[k]
+
+                u_cols_m = 16.0 * scale_m
+                for i in range(n_flank_segs):
+                    r0, r1 = rings[i], rings[i + 1]
+                    u_fl_0 = flank_u_offset + cum_d[i] / u_cols_m
+                    u_fl_1 = flank_u_offset + cum_d[i + 1] / u_cols_m
+                    # Keep U safely in [0, 1] by subtle modular step only if > 0.98
+                    if u_fl_0 >= 1.0 or u_fl_1 >= 1.0:
+                        u_shift = math.floor(u_fl_0 * 16.0) / 16.0
+                        u_fl_0 -= u_shift
+                        u_fl_1 -= u_shift
+                    for k in range(q_half):
+                        ph = (mean_down[k] / m_per_cycle) % 1.0
+                        dph = min(0.92, max(0.02, (mean_down[k + 1] - mean_down[k]) / m_per_cycle))
+                        # Scale tips shingle downward toward belly (+s = decreasing v downward in glTF/Blender render)
+                        vs_top = 0.5 - (s_top + ph * cycle_v)
+                        vs_bot = 0.5 - (s_top + (ph + dph) * cycle_v)
+
+                        # Right flank (-step from dorsal top): maintain exact quad winding [s_b, s_a, s_a, s_b]
+                        rsa = (s_top_idx - k) % segs
+                        rsb = (s_top_idx - k - 1) % segs
+                        self._add_face(
+                            [r0[rsb][0], r0[rsa][0], r1[rsa][0], r1[rsb][0]],
+                            [(u_fl_0, vs_bot), (u_fl_0, vs_top), (u_fl_1, vs_top), (u_fl_1, vs_bot)],
+                            smooth=smooth,
+                        )
+                        # Left flank (+step from dorsal top): maintain exact quad winding [s_a, s_b, s_b, s_a]
+                        lsa = (s_top_idx + k) % segs
+                        lsb = (s_top_idx + k + 1) % segs
+                        self._add_face(
+                            [r0[lsa][0], r0[lsb][0], r1[lsb][0], r1[lsa][0]],
+                            [(u_fl_0, vs_top), (u_fl_0, vs_bot), (u_fl_1, vs_bot), (u_fl_1, vs_top)],
+                            smooth=smooth,
+                        )
+
+            for i in range(n_flank_segs, len(rings) - 1):
+                r0, r1 = rings[i], rings[i + 1]
+                cols_i = cols_neck if (iso_neck_split_ring is not None and i >= iso_neck_split_ring) else cols_main
+                us_i = cols_i / 16.0
+                phase0 = (cum_d[i] / m_per_cycle) % 1.0
+                d_phase = min(0.92, max(0.02, (cum_d[i + 1] - cum_d[i]) / m_per_cycle))
+                # +s downward along neck & legs = scale arches shingle cleanly downward
+                if scale_reverse:
+                    s0 = s_top + (phase0 + d_phase) * cycle_v
+                    s1 = s_top + phase0 * cycle_v
+                else:
+                    s0 = s_top + phase0 * cycle_v
+                    s1 = s_top + (phase0 + d_phase) * cycle_v
+                v0 = 0.5 - s0
+                v1 = 0.5 - s1
+                for s_k in range(segs):
+                    s = (s_k + u_seam_shift) % segs
+                    sn = (s + 1) % segs
+                    u0 = (s_k / float(segs)) * us_i
+                    u1 = ((s_k + 1) / float(segs)) * us_i
+                    self._add_face(
+                        [r0[s][0], r0[sn][0], r1[sn][0], r1[s][0]],
+                        [(u0, v0), (u1, v0), (u1, v1), (u0, v1)],
+                        smooth=smooth,
+                    )
+            u_span = (cols_neck if iso_neck_split_ring is not None else cols_main) / 16.0
+        else:
+            n_flank_segs = min(len(rings) - 1, max(0, flank_down_rings))
+            if uv_zone == UV_ZONE_STONE and n_flank_segs > 0 and len(rings) >= 2 and segs >= 8 and segs % 4 == 0:
+                # Unified downward coat grain across horizontal torso barrel, chest, and neck:
+                # V increases straight downward (-Z) from dorsal spine -> flanks -> belly, matching
+                # the vertical downward V-grain of all 4 limbs with uniform physical texel density.
+                q_half = segs // 2
+                s_top_idx = segs // 4
+                cum_d = [0.0]
+                for i in range(len(rings) - 1):
+                    r0, r1 = rings[i], rings[i + 1]
+                    ds_i = sum((r1[s][0].co - r0[s][0].co).length for s in range(segs)) / float(segs)
+                    cum_d.append(cum_d[-1] + max(1e-4, ds_i))
+
+                flank_i_lo = 1 if n_flank_segs >= 2 else 0
+                flank_i_cnt = max(1, (n_flank_segs + 1) - flank_i_lo)
+                mean_down = [0.0] * (q_half + 1)
+                for side_sign in (-1, 1):
+                    for k in range(q_half):
+                        d_acc = 0.0
+                        for i_f in range(flank_i_lo, n_flank_segs + 1):
+                            sa = (s_top_idx + side_sign * k) % segs
+                            sb = (s_top_idx + side_sign * (k + 1)) % segs
+                            d_acc += (rings[i_f][sb][0].co - rings[i_f][sa][0].co).length
+                        mean_down[k + 1] += (d_acc / float(flank_i_cnt)) * 0.5
+                for k in range(q_half):
+                    mean_down[k + 1] += mean_down[k]
+
+                torso_arc = max(cum_d[n_flank_segs], 1e-4)
+                u_tile_m = max(0.52, torso_arc * 1.05)
+                v_tile_m = max(0.60, mean_down[q_half] * 1.02)
+
+                for i in range(n_flank_segs):
+                    r0, r1 = rings[i], rings[i + 1]
+                    u_fl_0 = flank_u_offset + (cum_d[i] / u_tile_m) * (1.0 - 2.0 * flank_u_offset)
+                    u_fl_1 = flank_u_offset + (cum_d[i + 1] / u_tile_m) * (1.0 - 2.0 * flank_u_offset)
+                    for k in range(q_half):
+                        vs_top = _pingpong_v(mean_down[k] / v_tile_m, v_lo, v_hi, 1)
+                        vs_bot = _pingpong_v(mean_down[k + 1] / v_tile_m, v_lo, v_hi, 1)
+
+                        rsa = (s_top_idx - k) % segs
+                        rsb = (s_top_idx - k - 1) % segs
+                        self._add_face(
+                            [r0[rsb][0], r0[rsa][0], r1[rsa][0], r1[rsb][0]],
+                            [(u_fl_0, vs_bot), (u_fl_0, vs_top), (u_fl_1, vs_top), (u_fl_1, vs_bot)],
+                            smooth=smooth,
+                        )
+                        lsa = (s_top_idx + k) % segs
+                        lsb = (s_top_idx + k + 1) % segs
+                        self._add_face(
+                            [r0[lsa][0], r0[lsb][0], r1[lsb][0], r1[lsa][0]],
+                            [(u_fl_0, vs_top), (u_fl_0, vs_bot), (u_fl_1, vs_bot), (u_fl_1, vs_top)],
+                            smooth=smooth,
+                        )
+
+                d_neck_base = cum_d[n_flank_segs]
+                neck_arc = max(cum_d[-1] - d_neck_base, 1e-4)
+                neck_tile_m = max(0.56, neck_arc * 1.02)
+                for i in range(n_flank_segs, len(rings) - 1):
+                    r0, r1 = rings[i], rings[i + 1]
+                    t0 = max(0.0, min(1.0, (cum_d[i] - d_neck_base) / neck_tile_m))
+                    t1 = max(0.0, min(1.0, (cum_d[i + 1] - d_neck_base) / neck_tile_m))
+                    # Chest->Poll ascends (+Z), so run V downward (v_hi -> v_lo) to align grain with limbs
+                    v0 = v_hi - t0 * (v_hi - v_lo)
+                    v1 = v_hi - t1 * (v_hi - v_lo)
+                    for s in range(segs):
+                        sn = (s + 1) % segs
+                        u0 = (s / float(segs)) * u_span
+                        u1 = ((s + 1) / float(segs)) * u_span
+                        self._add_face(
+                            [r0[s][0], r0[sn][0], r1[sn][0], r1[s][0]],
+                            [(u0, v0), (u1, v0), (u1, v1), (u0, v1)],
+                            smooth=smooth,
+                        )
+            else:
+                for i in range(len(rings) - 1):
+                    r0, r1 = rings[i], rings[i + 1]
+                    for s in range(segs):
+                        sn = (s + 1) % segs
+                        u0 = (s / float(segs)) * u_span
+                        u1 = ((s + 1) / float(segs)) * u_span
+                        self._add_face(
+                            [r0[s][0], r0[sn][0], r1[sn][0], r1[s][0]],
+                            [(u0, r0[s][1]), (u1, r0[sn][1]), (u1, r1[sn][1]), (u0, r1[s][1])],
+                            smooth=smooth,
+                        )
 
         v_mid = 0.5 * (v_lo + v_hi)
         # Start cap (-T outward) — planar 2D UV patch (no concentric bullseye rings)
@@ -628,6 +821,7 @@ class DragonSculptor:
         thickness: float = 0.022,
         lateral_angle_deg: float = 0.0,
         part_id: int = PART_UPPER_BODY,
+        uv_zone: tuple[float, float] = UV_ZONE_STONE,
     ):
         """
         Places overlapping 3D carved dragon osteoderm armor bosses along a curved spine!
@@ -653,7 +847,7 @@ class DragonSculptor:
                 length=length * (1.05 - 0.18 * t),
                 thickness=thickness,
                 part_id=part_id,
-                uv_zone=UV_ZONE_STONE,
+                uv_zone=uv_zone,
             )
 
     def add_curved_horn(
@@ -1737,6 +1931,1147 @@ class DragonSculptor:
                         part_id=part_id,
                     )
 
+    # ==========================================================================
+    # ANATOMICAL GOTHIC SANCTUARY CAT SCULPTURAL HELPERS
+    # ==========================================================================
+    def add_closed_torus_collar(
+        self,
+        center: Vector,
+        axis_dir: Vector,
+        r_major: float = 0.088,
+        r_minor_x: float = 0.015,
+        r_minor_z: float = 0.018,
+        segs_major: int = 16,
+        segs_minor: int = 8,
+        uv_zone: tuple[float, float] = UV_ZONE_BRONZE,
+        part_id: int = PART_UPPER_BODY,
+    ):
+        """
+        Watertight closed torus collar around `center` aligned to `axis_dir` (`Z_local`).
+        """
+        n_ax = _safe_norm(axis_dir, Vector((0.0, 0.0, 1.0)))
+        ref = Vector((1.0, 0.0, 0.0)) if abs(n_ax.x) < 0.8 else Vector((0.0, 1.0, 0.0))
+        u_ax = _safe_norm(n_ax.cross(ref))
+        v_ax = _safe_norm(n_ax.cross(u_ax))
+        v_lo, v_hi = _zone_v_bounds(uv_zone)
+
+        rings = []
+        for i in range(segs_major):
+            phi = (i / float(segs_major)) * 2.0 * math.pi
+            rad_dir = u_ax * math.cos(phi) + v_ax * math.sin(phi)
+            ring_c = center + rad_dir * r_major
+            row = []
+            for j in range(segs_minor):
+                th = (j / float(segs_minor)) * 2.0 * math.pi
+                pt = ring_c + rad_dir * (math.cos(th) * r_minor_x) + n_ax * (math.sin(th) * r_minor_z)
+                row.append(self._new_vert(pt, part_id))
+            rings.append(row)
+
+        for i in range(segs_major):
+            inext = (i + 1) % segs_major
+            u0 = i / float(segs_major)
+            u1 = (i + 1) / float(segs_major)
+            for j in range(segs_minor):
+                jnext = (j + 1) % segs_minor
+                v0 = v_lo + (j / float(segs_minor)) * (v_hi - v_lo)
+                v1 = v_lo + ((j + 1) / float(segs_minor)) * (v_hi - v_lo)
+                self._add_face(
+                    [rings[i][j], rings[inext][j], rings[inext][jnext], rings[i][jnext]],
+                    [(u0, v0), (u1, v0), (u1, v1), (u0, v1)],
+                    smooth=True,
+                )
+
+    def add_feline_paw(
+        self,
+        wrist_pos: Vector,
+        forward_dir: Vector,
+        up_dir: Vector = Vector((0.0, 0.0, 1.0)),
+        paw_r: float = 0.042,
+        part_id: int = PART_WEAPON_R,
+    ):
+        """
+        Sculpted plush carved-stone cat paw cushion with 3 soft rounded toe beans
+        and subtle tucked bronze claw tips (`ground clearance ~ paw_r * 0.56 below wrist_pos`).
+        """
+        basis = _frame_from_forward_up(forward_dir, up_dir)
+        x_rt = Vector((basis[0][0], basis[1][0], basis[2][0]))
+        y_fw = Vector((basis[0][1], basis[1][1], basis[2][1]))
+        z_up = Vector((basis[0][2], basis[1][2], basis[2][2]))
+
+        # Plump paw pad body
+        palm_stations = [
+            (wrist_pos - y_fw * (paw_r * 0.28), paw_r * 0.85, paw_r * 0.58),
+            (wrist_pos + y_fw * (paw_r * 0.42), paw_r * 1.12, paw_r * 0.58),
+            (wrist_pos + y_fw * (paw_r * 1.05), paw_r * 0.92, paw_r * 0.44),
+        ]
+        self.add_lofted_spine(
+            palm_stations,
+            segs=10,
+            up_hint=z_up,
+            dorsal_keel=0.05,
+            ventral_flat=0.28,
+            uv_zone=UV_ZONE_STONE,
+            part_id=part_id,
+        )
+
+        # Three soft rounded cat toe beans + tiny bronze claw tips
+        for idx, frac in enumerate((-1.0, 0.0, 1.0)):
+            ang = math.radians(22.0 * frac)
+            d_toe = _safe_norm(y_fw * math.cos(ang) + x_rt * math.sin(ang))
+            toe_base = wrist_pos + y_fw * (paw_r * 0.55) + d_toe * (paw_r * 0.45) - z_up * (paw_r * 0.14)
+            mid_sc = 1.08 if idx == 1 else 0.94
+            toe_stations = [
+                (toe_base, paw_r * 0.34 * mid_sc, paw_r * 0.36 * mid_sc),
+                (toe_base + d_toe * (paw_r * 0.52 * mid_sc), paw_r * 0.38 * mid_sc, paw_r * 0.36 * mid_sc),
+                (toe_base + d_toe * (paw_r * 0.88 * mid_sc) - z_up * (paw_r * 0.06), paw_r * 0.24 * mid_sc, paw_r * 0.24 * mid_sc),
+            ]
+            self.add_lofted_spine(
+                toe_stations,
+                segs=8,
+                up_hint=z_up,
+                ventral_flat=0.25,
+                uv_zone=UV_ZONE_STONE,
+                part_id=part_id,
+            )
+            self.add_curved_horn(
+                base_pos=toe_base + d_toe * (paw_r * 0.80 * mid_sc) - z_up * (paw_r * 0.05),
+                base_dir=_safe_norm(d_toe * 0.92 - z_up * 0.22),
+                curve_dir=-z_up,
+                length=paw_r * 0.36,
+                r_base=paw_r * 0.13,
+                curve_rad=0.35,
+                rings=3,
+                segs=5,
+                uv_zone=UV_ZONE_BRONZE,
+                part_id=part_id,
+            )
+
+    def add_feline_ear(
+        self,
+        base_pos: Vector,
+        tip_dir: Vector,
+        face_fwd: Vector,
+        ear_len: float = 0.150,
+        width_base: float = 0.108,
+        depth_base: float = 0.052,
+        side: float = 1.0,
+        part_id: int = PART_HEAD_JAW,
+    ):
+        """
+        Sculpts a crisp, broad equilateral-triangular carved-stone cat ear with flat-cupped
+        front and contrasting sanctuary bronze inner-ear recess triangle.
+        """
+        basis = _frame_from_forward_up(face_fwd, tip_dir)
+        y_fw = Vector((basis[0][1], basis[1][1], basis[2][1]))
+        z_up = Vector((basis[0][2], basis[1][2], basis[2][2]))
+
+        hw = 0.5 * width_base
+        hd = 0.5 * depth_base
+        ear_poly = [
+            (-hw, 0.24 * hd),
+            (-0.55 * hw, 0.40 * hd),
+            (0.55 * hw, 0.40 * hd),
+            (hw, 0.24 * hd),
+            (0.72 * hw, -0.78 * hd),
+            (0.0, -1.08 * hd),
+            (-0.72 * hw, -0.78 * hd),
+        ]
+        ear_slices = [
+            (-0.020, 1.08, 1.05, 0.0, 0.0),
+            (0.022, 0.94, 0.92, 0.0, 0.0),
+            (0.068, 0.64, 0.70, -side * 0.002, -0.002),
+            (0.112, 0.34, 0.40, -side * 0.005, -0.003),
+            (ear_len, 0.07, 0.09, -side * 0.007, -0.004),
+        ]
+        self.add_lofted_polygon(
+            ear_poly,
+            ear_slices,
+            origin=base_pos,
+            basis=basis,
+            sharp_end=True,
+            uv_zone=UV_ZONE_SCALES,
+            part_id=part_id,
+            smooth=False,
+        )
+
+        # Contrasting inner-ear triangular hollow relief on front face (+y_fw)
+        inner_poly = [
+            (-0.58 * hw, -0.16 * hd),
+            (0.58 * hw, -0.16 * hd),
+            (0.42 * hw, 0.46 * hd),
+            (-0.42 * hw, 0.46 * hd),
+        ]
+        inner_slices = [
+            (0.008, 0.90, 0.88, 0.0, 0.0),
+            (0.052, 0.62, 0.76, -side * 0.002, 0.0),
+            (ear_len * 0.72, 0.14, 0.48, -side * 0.005, 0.0),
+        ]
+        self.add_lofted_polygon(
+            inner_poly,
+            inner_slices,
+            origin=base_pos + y_fw * (0.28 * hd) + z_up * 0.005,
+            basis=basis,
+            sharp_end=True,
+            uv_zone=UV_ZONE_BRONZE,
+            part_id=part_id,
+            smooth=False,
+        )
+
+    def add_anatomical_cat_head(
+        self,
+        neck_pos: Vector,
+        forward_dir: Vector,
+        up_dir: Vector = Vector((0.0, 0.0, 1.0)),
+        scale: float = 1.0,
+        part_id: int = PART_HEAD_JAW,
+    ):
+        """
+        Pure Anatomical Carved-Stone Sanctuary Cat Head:
+          - Wide rounded cheeky feline cranium + soft puffy cheek contours
+          - Twin plump `ω` whisker pads + rounded compact chin (no long reptile snout)
+          - Inverted bronze cat nose + 3 pairs of sculpted tapering whiskers
+          - Glowing almond rune cat eyes (`UV_ZONE_RUNES`) with vertical slit pupils (`UV_ZONE_BRONZE`)
+          - Iconic tall triangular tufted cat ears (`UV_ZONE_STONE` + `UV_ZONE_BRONZE`)
+          - Forehead sanctuary rune sigil (`UV_ZONE_RUNES`)
+        """
+        basis = _frame_from_forward_up(forward_dir, up_dir)
+        x_rt = Vector((basis[0][0], basis[1][0], basis[2][0]))
+        y_fw = Vector((basis[0][1], basis[1][1], basis[2][1]))
+        z_up = Vector((basis[0][2], basis[1][2], basis[2][2]))
+        s = scale
+        head_c = neck_pos + z_up * (0.082 * s) + y_fw * (0.018 * s)
+
+        # 1. Wide, rounded feline cranium (plump across X cheeks, compact along Y) + smooth nape
+        cranium_stations = [
+            (head_c - y_fw * (0.115 * s) - z_up * (0.012 * s), 0.068 * s, 0.060 * s),
+            (head_c - y_fw * (0.048 * s) + z_up * (0.008 * s), 0.132 * s, 0.106 * s),
+            (head_c + y_fw * (0.025 * s) + z_up * (0.008 * s), 0.130 * s, 0.102 * s),
+            (head_c + y_fw * (0.082 * s) + z_up * (0.002 * s), 0.098 * s, 0.084 * s),
+            (head_c + y_fw * (0.125 * s) - z_up * (0.006 * s), 0.062 * s, 0.056 * s),
+            (head_c + y_fw * (0.145 * s) - z_up * (0.012 * s), 0.030 * s, 0.028 * s),
+        ]
+        self.add_lofted_spine(
+            cranium_stations,
+            segs=14,
+            up_hint=z_up,
+            dorsal_keel=0.02,
+            ventral_flat=0.10,
+            uv_zone=UV_ZONE_STONE,
+            part_id=part_id,
+        )
+        # Smooth nape bridge joining back of skull into top of neck
+        self.add_lofted_spine(
+            [
+                (neck_pos - y_fw * (0.006 * s) - z_up * (0.012 * s), 0.070 * s, 0.072 * s),
+                (head_c - y_fw * (0.032 * s) - z_up * (0.025 * s), 0.086 * s, 0.082 * s),
+                (head_c - y_fw * (0.058 * s) + z_up * (0.022 * s), 0.072 * s, 0.064 * s),
+            ],
+            segs=12,
+            up_hint=z_up,
+            uv_zone=UV_ZONE_STONE,
+            part_id=part_id,
+        )
+
+        # Plump rounded left & right feline cheeks + chin
+        for sgn in (-1.0, 1.0):
+            ck_p = head_c + x_rt * (sgn * 0.068 * s) + y_fw * (0.018 * s) - z_up * (0.016 * s)
+            self.add_lofted_spine(
+                [
+                    (ck_p - y_fw * (0.048 * s), 0.056 * s, 0.052 * s),
+                    (ck_p + y_fw * (0.010 * s), 0.072 * s, 0.062 * s),
+                    (ck_p + y_fw * (0.055 * s), 0.044 * s, 0.040 * s),
+                ],
+                segs=10,
+                up_hint=z_up,
+                uv_zone=UV_ZONE_STONE,
+                part_id=part_id,
+            )
+
+            # Plump ω whisker pads under the nose
+            mz_p = head_c + x_rt * (sgn * 0.032 * s) + y_fw * (0.112 * s) - z_up * (0.024 * s)
+            self.add_lofted_spine(
+                [
+                    (mz_p - x_rt * (sgn * 0.016 * s), 0.026 * s, 0.024 * s),
+                    (mz_p + x_rt * (sgn * 0.012 * s) + y_fw * (0.018 * s), 0.032 * s, 0.028 * s),
+                    (mz_p + x_rt * (sgn * 0.034 * s), 0.020 * s, 0.018 * s),
+                ],
+                segs=8,
+                up_hint=z_up,
+                uv_zone=UV_ZONE_STONE,
+                part_id=part_id,
+            )
+
+        # Cute compact rounded lower chin tucked smoothly into muzzle
+        chin_p = head_c + y_fw * (0.075 * s) - z_up * (0.048 * s)
+        self.add_lofted_spine(
+            [
+                (chin_p - y_fw * (0.025 * s), 0.048 * s, 0.026 * s),
+                (chin_p + y_fw * (0.028 * s), 0.040 * s, 0.022 * s),
+                (chin_p + y_fw * (0.048 * s) + z_up * (0.006 * s), 0.022 * s, 0.014 * s),
+            ],
+            segs=8,
+            up_hint=z_up,
+            uv_zone=UV_ZONE_STONE,
+            part_id=part_id,
+        )
+
+        # Inverted triangle carved bronze Cat Nose
+        nose_base = head_c + y_fw * (0.146 * s) - z_up * (0.002 * s)
+        nose_basis = _frame_from_forward_up(z_up, y_fw)
+        nose_poly = [(-0.024 * s, -0.010 * s), (0.024 * s, -0.010 * s), (0.0, 0.018 * s)]
+        nose_slices = [
+            (-0.014 * s, 0.35, 0.45, 0.0, 0.0),
+            (0.002 * s, 0.92, 0.92, 0.0, 0.0),
+            (0.016 * s, 1.05, 1.00, 0.0, 0.0),
+        ]
+        self.add_lofted_polygon(
+            nose_poly,
+            nose_slices,
+            origin=nose_base,
+            basis=nose_basis,
+            uv_zone=UV_ZONE_BRONZE,
+            part_id=part_id,
+            smooth=False,
+        )
+
+        # Forehead Diamond Sanctuary Sigil (`UV_ZONE_RUNES`)
+        sigil_p = head_c + y_fw * (0.102 * s) + z_up * (0.068 * s)
+        sig_basis = _frame_from_forward_up(z_up, _safe_norm(y_fw + z_up * 0.35))
+        sig_poly = [(0.0, -0.010 * s), (0.016 * s, 0.0), (0.0, 0.010 * s), (-0.016 * s, 0.0)]
+        self.add_lofted_polygon(
+            sig_poly,
+            [(-0.018 * s, 0.4, 0.4, 0.0, 0.0), (0.0, 1.0, 1.0, 0.0, 0.0), (0.022 * s, 0.4, 0.4, 0.0, 0.0)],
+            origin=sigil_p,
+            basis=sig_basis,
+            uv_zone=UV_ZONE_RUNES,
+            part_id=part_id,
+            smooth=False,
+        )
+
+        # 2. Iconic Slanted Almond Rune Eyes + Vertical Slit Cat Pupils + Ears + Whiskers
+        for sgn in (-1.0, 1.0):
+            # Slanted expressive glowing almond eye (`UV_ZONE_RUNES`)
+            eye_c = head_c + x_rt * (sgn * 0.056 * s) + y_fw * (0.105 * s) + z_up * (0.024 * s)
+            eye_ax = _safe_norm(x_rt * (sgn * 0.92) + z_up * 0.32 - y_fw * 0.24)
+            eye_fw = _safe_norm(y_fw + x_rt * (sgn * 0.22))
+            self.add_lofted_spine(
+                [
+                    (eye_c - eye_ax * (0.026 * s), 0.008 * s, 0.008 * s),
+                    (eye_c, 0.016 * s, 0.018 * s),
+                    (eye_c + eye_ax * (0.026 * s), 0.007 * s, 0.007 * s),
+                ],
+                segs=8,
+                up_hint=eye_fw,
+                uv_zone=UV_ZONE_RUNES,
+                part_id=part_id,
+            )
+
+            # Vertical bronze cat-eye slit pupil iris ridge (`UV_ZONE_BRONZE`)
+            slit_bot = eye_c + eye_fw * (0.011 * s) - z_up * (0.015 * s) + x_rt * (sgn * 0.004 * s)
+            slit_top = eye_c + eye_fw * (0.011 * s) + z_up * (0.015 * s) - x_rt * (sgn * 0.003 * s)
+            self.add_lofted_spine(
+                [
+                    (slit_bot, 0.0035 * s, 0.005 * s),
+                    (eye_c + eye_fw * (0.015 * s), 0.0055 * s, 0.007 * s),
+                    (slit_top, 0.0035 * s, 0.005 * s),
+                ],
+                segs=6,
+                up_hint=eye_fw,
+                uv_zone=UV_ZONE_BRONZE,
+                part_id=part_id,
+            )
+
+            # Expressive sculpted bronze eyeliner rim framing almond glowing rune eye
+            self.add_lofted_spine(
+                [
+                    (eye_c - eye_ax * (0.032 * s) + z_up * (0.013 * s), 0.007 * s, 0.006 * s),
+                    (eye_c + z_up * (0.021 * s) + eye_fw * (0.007 * s), 0.009 * s, 0.007 * s),
+                    (eye_c + eye_ax * (0.034 * s) + z_up * (0.015 * s), 0.007 * s, 0.006 * s),
+                ],
+                segs=6,
+                up_hint=eye_fw,
+                uv_zone=UV_ZONE_BRONZE,
+                part_id=part_id,
+            )
+
+            # Broad Equilateral Triangular Cat Ears tilted outward cleanly
+            ear_base = head_c + x_rt * (sgn * 0.082 * s) - y_fw * (0.008 * s) + z_up * (0.072 * s)
+            ear_dir = _safe_norm(z_up * 0.85 + x_rt * (sgn * 0.48) + y_fw * 0.14)
+            ear_fwd = _safe_norm(y_fw + x_rt * (sgn * 0.18))
+            self.add_feline_ear(
+                base_pos=ear_base,
+                tip_dir=ear_dir,
+                face_fwd=ear_fwd,
+                ear_len=0.148 * s,
+                width_base=0.112 * s,
+                depth_base=0.052 * s,
+                side=sgn,
+                part_id=part_id,
+            )
+
+            # Three clean sculpted Stone Cat Whiskers flaring gracefully from muzzle pads
+            for w_idx, z_tilt in enumerate((0.20, 0.02, -0.16)):
+                w_start = head_c + x_rt * (sgn * 0.056 * s) + y_fw * (0.116 * s) + z_up * ((-0.014 - 0.010 * w_idx) * s)
+                w_dir = _safe_norm(x_rt * (sgn * 0.95) + y_fw * (0.18 - 0.08 * w_idx) + z_up * z_tilt)
+                w_len = (0.108 + (0.014 if w_idx == 1 else 0.0)) * s
+                self.add_lofted_spine(
+                    [
+                        (w_start, 0.0075 * s, 0.0075 * s),
+                        (w_start + w_dir * (0.55 * w_len), 0.0052 * s, 0.0052 * s),
+                        (w_start + w_dir * w_len, 0.0022 * s, 0.0022 * s),
+                    ],
+                    segs=6,
+                    sharp_tip=True,
+                    uv_zone=UV_ZONE_STONE,
+                    part_id=part_id,
+                )
+
+    # ==========================================================================
+    # ANATOMICAL FANTASY HYENA SCULPTURAL HELPERS
+    # ==========================================================================
+    def add_canid_paw(
+        self,
+        wrist_pos: Vector,
+        forward_dir: Vector,
+        up_dir: Vector = Vector((0.0, 0.0, 1.0)),
+        paw_r: float = 0.044,
+        part_id: int = PART_WEAPON_R,
+    ):
+        """
+        Sculpts a sturdy heavy-boned hyena/canid paw with 3 thick blunt digging claws
+        grounded cleanly around `wrist_pos.z - paw_r * 0.56`.
+        """
+        basis = _frame_from_forward_up(forward_dir, up_dir)
+        x_rt = Vector((basis[0][0], basis[1][0], basis[2][0]))
+        y_fw = Vector((basis[0][1], basis[1][1], basis[2][1]))
+        z_up = Vector((basis[0][2], basis[1][2], basis[2][2]))
+
+        palm_stations = [
+            (wrist_pos - y_fw * (paw_r * 0.30), paw_r * 0.88, paw_r * 0.60),
+            (wrist_pos + y_fw * (paw_r * 0.45), paw_r * 1.10, paw_r * 0.58),
+            (wrist_pos + y_fw * (paw_r * 1.10), paw_r * 0.90, paw_r * 0.46),
+        ]
+        self.add_lofted_spine(
+            palm_stations,
+            segs=8,
+            up_hint=z_up,
+            dorsal_keel=0.12,
+            ventral_flat=0.30,
+            uv_zone=UV_ZONE_STONE,
+            part_id=part_id,
+        )
+        for idx, frac in enumerate((-1.0, 0.0, 1.0)):
+            ang = math.radians(22.0 * frac)
+            d_toe = _safe_norm(y_fw * math.cos(ang) + x_rt * math.sin(ang))
+            toe_base = wrist_pos + y_fw * (paw_r * 0.58) + d_toe * (paw_r * 0.48) - z_up * (paw_r * 0.14)
+            mid_sc = 1.12 if idx == 1 else 0.96
+            self.add_lofted_spine(
+                [
+                    (toe_base, paw_r * 0.32 * mid_sc, paw_r * 0.34 * mid_sc),
+                    (toe_base + d_toe * (paw_r * 0.58 * mid_sc), paw_r * 0.34 * mid_sc, paw_r * 0.30 * mid_sc),
+                ],
+                segs=6,
+                up_hint=z_up,
+                ventral_flat=0.25,
+                uv_zone=UV_ZONE_STONE,
+                part_id=part_id,
+            )
+            # Sturdy blunt hyena claws (chunkier than cat claws, non-hooked unlike dragon talons)
+            self.add_curved_horn(
+                base_pos=toe_base + d_toe * (paw_r * 0.58 * mid_sc) - z_up * (paw_r * 0.04),
+                base_dir=_safe_norm(d_toe * 0.90 - z_up * 0.25),
+                curve_dir=-z_up,
+                length=paw_r * 0.62,
+                r_base=paw_r * 0.18 * mid_sc,
+                curve_rad=0.22,
+                rings=4,
+                segs=5,
+                uv_zone=UV_ZONE_BRONZE,
+                part_id=part_id,
+            )
+
+    def add_rounded_hyena_ear(
+        self,
+        base_pos: Vector,
+        tip_dir: Vector,
+        face_fwd: Vector,
+        ear_len: float = 0.155,
+        width_base: float = 0.098,
+        depth_base: float = 0.044,
+        side: float = 1.0,
+        part_id: int = PART_HEAD_JAW,
+    ):
+        """
+        Sculpts a large broad spoon/oval ROUNDED spotted-hyena ear with concave bronze inner hollow.
+        """
+        basis = _frame_from_forward_up(face_fwd, tip_dir)
+        y_fw = Vector((basis[0][1], basis[1][1], basis[2][1]))
+        z_up = Vector((basis[0][2], basis[1][2], basis[2][2]))
+
+        hw = 0.5 * width_base
+        hd = 0.5 * depth_base
+        ear_poly = [
+            (-hw, 0.22 * hd),
+            (-0.55 * hw, 0.42 * hd),
+            (0.55 * hw, 0.42 * hd),
+            (hw, 0.22 * hd),
+            (0.75 * hw, -0.75 * hd),
+            (0.0, -1.05 * hd),
+            (-0.75 * hw, -0.75 * hd),
+        ]
+        # Swells wide in the middle and caps with a broad rounded hyena-ear dome (NOT pointy!)
+        ear_slices = [
+            (-0.018, 0.85, 1.02, 0.0, 0.0),
+            (0.032, 1.10, 0.96, 0.0, 0.0),
+            (0.082, 1.18, 0.84, side * 0.004, -0.002),
+            (0.124, 0.92, 0.64, side * 0.005, -0.003),
+            (0.148, 0.56, 0.42, side * 0.004, -0.003),
+            (ear_len, 0.26, 0.22, side * 0.003, -0.002),
+        ]
+        self.add_lofted_polygon(
+            ear_poly,
+            ear_slices,
+            origin=base_pos,
+            basis=basis,
+            sharp_end=False,
+            uv_zone=UV_ZONE_STONE,
+            part_id=part_id,
+            smooth=True,
+        )
+
+        # Bronze rounded inner-ear basin facing forward
+        inner_slices = [
+            (0.014, 0.72, 0.84, 0.0, 0.0),
+            (0.068, 0.84, 0.76, side * 0.003, 0.0),
+            (0.118, 0.62, 0.56, side * 0.004, 0.0),
+            (ear_len * 0.86, 0.24, 0.32, side * 0.003, 0.0),
+        ]
+        self.add_lofted_polygon(
+            [(-0.58 * hw, -0.15 * hd), (0.58 * hw, -0.15 * hd), (0.45 * hw, 0.45 * hd), (-0.45 * hw, 0.45 * hd)],
+            inner_slices,
+            origin=base_pos + y_fw * (0.28 * hd) + z_up * 0.005,
+            basis=basis,
+            sharp_end=False,
+            uv_zone=UV_ZONE_BRONZE,
+            part_id=part_id,
+            smooth=False,
+        )
+
+    def add_anatomical_hyena_head(
+        self,
+        neck_pos: Vector,
+        forward_dir: Vector,
+        up_dir: Vector = Vector((0.0, 0.0, 1.0)),
+        scale: float = 1.0,
+        part_id: int = PART_HEAD_JAW,
+    ):
+        """
+        Fantasy Carved-Stone Sanctuary Hyena Head:
+          - Smooth rounded occiput flowing seamlessly from high muscular neck (no step/cliff)
+          - Broad temporal cranium + prominent orbital stop + heavy blunt bone-crushing muzzle
+          - Snarling hinged lower jaw tucked neatly behind thick upper & lower canine fangs
+          - Deep scowling brow ridges crowning bright protruding glowing rune predator eyes + bronze slits
+          - Large broad ROUNDED spoon-shaped hyena ears + shaggy central crown tufts
+        """
+        basis = _frame_from_forward_up(forward_dir, up_dir)
+        x_rt = Vector((basis[0][0], basis[1][0], basis[2][0]))
+        y_fw = Vector((basis[0][1], basis[1][1], basis[2][1]))
+        z_up = Vector((basis[0][2], basis[1][2], basis[2][2]))
+        s = scale
+        head_c = neck_pos + y_fw * (0.024 * s) + z_up * (0.042 * s)
+
+        # 1. Seamless Rounded Cranium tapering across orbital stop into Heavy Blunt Hyena Muzzle
+        skull_stations = [
+            (head_c - y_fw * (0.072 * s) - z_up * (0.016 * s), 0.058 * s, 0.056 * s),
+            (head_c - y_fw * (0.018 * s) + z_up * (0.016 * s), 0.108 * s, 0.095 * s),
+            (head_c + y_fw * (0.046 * s) + z_up * (0.018 * s), 0.114 * s, 0.096 * s),
+            (head_c + y_fw * (0.106 * s) + z_up * (0.004 * s), 0.078 * s, 0.068 * s),
+            (head_c + y_fw * (0.172 * s) - z_up * (0.006 * s), 0.064 * s, 0.052 * s),
+            (head_c + y_fw * (0.218 * s) - z_up * (0.012 * s), 0.050 * s, 0.042 * s),
+            (head_c + y_fw * (0.236 * s) - z_up * (0.015 * s), 0.026 * s, 0.022 * s),
+        ]
+        self.add_lofted_spine(
+            skull_stations,
+            segs=14,
+            up_hint=z_up,
+            dorsal_keel=0.14,
+            ventral_flat=0.35,
+            uv_zone=UV_ZONE_STONE,
+            part_id=part_id,
+        )
+
+        # Bulging temporal/cheek jowl musculature for bone-crushing bite look
+        for sgn in (-1.0, 1.0):
+            jowl_p = head_c + x_rt * (sgn * 0.076 * s) + y_fw * (0.040 * s) - z_up * (0.016 * s)
+            self.add_lofted_spine(
+                [
+                    (jowl_p - y_fw * (0.046 * s), 0.036 * s, 0.040 * s),
+                    (jowl_p, 0.050 * s, 0.046 * s),
+                    (jowl_p + y_fw * (0.052 * s), 0.030 * s, 0.032 * s),
+                ],
+                segs=8,
+                up_hint=z_up,
+                uv_zone=UV_ZONE_STONE,
+                part_id=part_id,
+            )
+
+        # 2. Snarling Hinged Lower Jaw (19 deg open, tucked cleanly behind upper muzzle tip)
+        jaw_ang = math.radians(19.0)
+        jaw_fw = _safe_norm(y_fw * math.cos(jaw_ang) - z_up * math.sin(jaw_ang))
+        jaw_up = _safe_norm(z_up * math.cos(jaw_ang) + y_fw * math.sin(jaw_ang))
+        jaw_hinge = head_c + y_fw * (0.026 * s) - z_up * (0.046 * s)
+
+        jaw_stations = [
+            (jaw_hinge - jaw_fw * (0.016 * s), 0.054 * s, 0.036 * s),
+            (jaw_hinge + jaw_fw * (0.048 * s), 0.062 * s, 0.038 * s),
+            (jaw_hinge + jaw_fw * (0.115 * s), 0.046 * s, 0.030 * s),
+            (jaw_hinge + jaw_fw * (0.158 * s), 0.034 * s, 0.022 * s),
+            (jaw_hinge + jaw_fw * (0.172 * s), 0.018 * s, 0.014 * s),
+        ]
+        self.add_lofted_spine(
+            jaw_stations,
+            segs=10,
+            up_hint=-jaw_up,
+            dorsal_keel=0.14,
+            uv_zone=UV_ZONE_STONE,
+            part_id=part_id,
+        )
+
+        # Subtle Recessed Dark-Bronze Tongue + Inner Maw Glow inside open jaws
+        self.add_lofted_spine(
+            [
+                (head_c + y_fw * (0.062 * s) - z_up * (0.026 * s), 0.034 * s, 0.014 * s),
+                (head_c + y_fw * (0.132 * s) - z_up * (0.032 * s), 0.024 * s, 0.012 * s),
+            ],
+            segs=8,
+            up_hint=z_up,
+            uv_zone=UV_ZONE_RUNES,
+            part_id=part_id,
+        )
+        # Sculpted Broad Bronze Rhinarium (Hyena Nose Cushion) flush on muzzle front-top
+        nose_base = head_c + y_fw * (0.214 * s) + z_up * (0.002 * s)
+        nose_basis = _frame_from_forward_up(z_up, y_fw)
+        nose_poly = [
+            (-0.028 * s, 0.014 * s),
+            (0.028 * s, 0.014 * s),
+            (0.020 * s, -0.014 * s),
+            (0.0, -0.022 * s),
+            (-0.020 * s, -0.014 * s),
+        ]
+        self.add_lofted_polygon(
+            nose_poly,
+            [
+                (-0.016 * s, 0.55, 0.55, 0.0, 0.0),
+                (0.004 * s, 1.00, 0.98, 0.0, 0.0),
+                (0.024 * s, 0.72, 0.72, 0.0, 0.0),
+            ],
+            origin=nose_base,
+            basis=nose_basis,
+            sharp_end=False,
+            uv_zone=UV_ZONE_BRONZE,
+            part_id=part_id,
+            smooth=False,
+        )
+
+        # Forehead Sanctuary War-Rune Slash (`UV_ZONE_RUNES`) cleanly inlaid above nasal stop
+        sigil_p = head_c + y_fw * (0.106 * s) + z_up * (0.064 * s)
+        sig_basis = _frame_from_forward_up(z_up, _safe_norm(y_fw * 0.45 + z_up * 0.88))
+        sig_poly = [(0.0, -0.018 * s), (0.009 * s, 0.0), (0.0, 0.018 * s), (-0.009 * s, 0.0)]
+        self.add_lofted_polygon(
+            sig_poly,
+            [(-0.014 * s, 0.4, 0.4, 0.0, 0.0), (0.004 * s, 1.0, 1.0, 0.0, 0.0), (0.012 * s, 0.45, 0.45, 0.0, 0.0)],
+            origin=sigil_p,
+            basis=sig_basis,
+            uv_zone=UV_ZONE_RUNES,
+            part_id=part_id,
+            smooth=False,
+        )
+
+        # Thick Upper & Lower Hyena Canine Fangs + Cheek Molars (`UV_ZONE_STONE`)
+        for sgn in (-1.0, 1.0):
+            self.add_curved_horn(
+                base_pos=head_c + y_fw * (0.180 * s) + x_rt * (sgn * 0.036 * s) - z_up * (0.026 * s),
+                base_dir=_safe_norm(-z_up * 0.94 + y_fw * 0.16),
+                curve_dir=-y_fw,
+                length=0.056 * s,
+                r_base=0.016 * s,
+                curve_rad=0.22,
+                rings=4,
+                segs=6,
+                ridge_amp=0.0,
+                uv_zone=UV_ZONE_STONE,
+                part_id=part_id,
+            )
+            self.add_curved_horn(
+                base_pos=jaw_hinge + jaw_fw * (0.138 * s) + x_rt * (sgn * 0.028 * s) + jaw_up * (0.016 * s),
+                base_dir=_safe_norm(jaw_up * 0.94 + jaw_fw * 0.14),
+                curve_dir=-jaw_fw,
+                length=0.044 * s,
+                r_base=0.013 * s,
+                curve_rad=0.20,
+                rings=4,
+                segs=5,
+                ridge_amp=0.0,
+                uv_zone=UV_ZONE_STONE,
+                part_id=part_id,
+            )
+            # Rear carnassial cheek tooth bump visible in open side grin
+            self.add_curved_horn(
+                base_pos=head_c + y_fw * (0.132 * s) + x_rt * (sgn * 0.044 * s) - z_up * (0.028 * s),
+                base_dir=-z_up,
+                curve_dir=-y_fw,
+                length=0.028 * s,
+                r_base=0.011 * s,
+                curve_rad=0.10,
+                rings=3,
+                segs=5,
+                ridge_amp=0.0,
+                uv_zone=UV_ZONE_STONE,
+                part_id=part_id,
+            )
+
+            # Fierce Protruding Glowing Predator Rune Eye + Dark Bronze Vertical Slit Iris
+            eye_p = head_c + y_fw * (0.088 * s) + x_rt * (sgn * 0.078 * s) + z_up * (0.034 * s)
+            eye_ax = _safe_norm(x_rt * (sgn * 0.80) + z_up * 0.34 - y_fw * 0.42)
+            eye_fw = _safe_norm(y_fw * 0.86 + x_rt * (sgn * 0.50))
+            self.add_lofted_spine(
+                [
+                    (eye_p - eye_ax * (0.022 * s), 0.008 * s, 0.008 * s),
+                    (eye_p, 0.017 * s, 0.018 * s),
+                    (eye_p + eye_ax * (0.022 * s), 0.007 * s, 0.007 * s),
+                ],
+                segs=8,
+                up_hint=eye_fw,
+                uv_zone=UV_ZONE_RUNES,
+                part_id=part_id,
+            )
+            # Sharp Bronze Pupil Slit on top of the glowing iris
+            self.add_lofted_spine(
+                [
+                    (eye_p + eye_fw * (0.012 * s) - z_up * (0.014 * s), 0.0045 * s, 0.0045 * s),
+                    (eye_p + eye_fw * (0.014 * s) + z_up * (0.014 * s), 0.0045 * s, 0.0045 * s),
+                ],
+                segs=6,
+                uv_zone=UV_ZONE_BRONZE,
+                part_id=part_id,
+            )
+
+            # Angled Carved Brow Ridge cleanly crowning ABOVE the glowing eye (never obscuring it)
+            brow_p = head_c + y_fw * (0.078 * s) + x_rt * (sgn * 0.074 * s) + z_up * (0.058 * s)
+            self.add_lofted_spine(
+                [
+                    (brow_p - y_fw * (0.028 * s) + x_rt * (sgn * 0.012 * s) + z_up * (0.006 * s), 0.016 * s, 0.014 * s),
+                    (brow_p + y_fw * (0.014 * s) - z_up * (0.004 * s), 0.020 * s, 0.016 * s),
+                    (brow_p + y_fw * (0.044 * s) - x_rt * (sgn * 0.018 * s) - z_up * (0.012 * s), 0.012 * s, 0.010 * s),
+                ],
+                segs=8,
+                up_hint=z_up,
+                uv_zone=UV_ZONE_STONE,
+                part_id=part_id,
+            )
+
+            # Broad Rounded Upright Spotted-Hyena Ears (`ear_len=0.146`, wide rounded spoon apex)
+            ear_base = head_c + x_rt * (sgn * 0.078 * s) - y_fw * (0.020 * s) + z_up * (0.074 * s)
+            ear_dir = _safe_norm(z_up * 0.86 + x_rt * (sgn * 0.44) + y_fw * 0.14)
+            ear_fwd = _safe_norm(y_fw + x_rt * (sgn * 0.18))
+            self.add_rounded_hyena_ear(
+                base_pos=ear_base,
+                tip_dir=ear_dir,
+                face_fwd=ear_fwd,
+                ear_len=0.146 * s,
+                width_base=0.106 * s,
+                depth_base=0.046 * s,
+                side=sgn,
+                part_id=part_id,
+            )
+
+        # Swept-back Shaggy Crown Mohawk Crest between ears flowing straight into nape mane
+        crown_basis = _frame_from_forward_up(_safe_norm(y_fw), _safe_norm(z_up * 0.82 - y_fw * 0.56))
+        crest_poly = [(-0.016 * s, -0.042 * s), (0.016 * s, -0.042 * s), (0.012 * s, 0.042 * s), (-0.012 * s, 0.042 * s)]
+        for k_c, (cy, cz, ch) in enumerate(((0.018, 0.072, 0.068), (-0.028, 0.062, 0.088))):
+            self.add_lofted_polygon(
+                crest_poly,
+                [
+                    (-0.018 * s, 1.0, 1.0, 0.0, 0.0),
+                    (0.025 * s, 0.82, 0.72, 0.0, -0.012 * s),
+                    (ch * 0.72 * s, 0.48, 0.44, 0.0, -0.026 * s),
+                    (ch * s, 0.10, 0.12, 0.0, -0.036 * s),
+                ],
+                origin=head_c + y_fw * (cy * s) + z_up * (cz * s),
+                basis=crown_basis,
+                sharp_end=True,
+                uv_zone=UV_ZONE_SCALES,
+                part_id=part_id,
+                smooth=False,
+            )
+
+
+
+    # ==========================================================================
+    # ANATOMICAL FANTASY UNICORN SCULPTURAL HELPERS
+    # ==========================================================================
+    def add_equine_hoof(
+        self,
+        fetlock_pos: Vector,
+        forward_dir: Vector,
+        up_dir: Vector = Vector((0.0, 0.0, 1.0)),
+        hoof_r: float = 0.044,
+        hoof_h: float = 0.054,
+        part_id: int = PART_LOWER_BODY,
+    ):
+        """
+        Sculpts a slender war-horse pastern, feathered fetlock fur tuft, bronze
+        coronet armor band, and crisp chamfered bronze equine hoof.
+        """
+        basis = _frame_from_forward_up(forward_dir, up_dir)
+        y_fw = Vector((basis[0][1], basis[1][1], basis[2][1]))
+        z_up = Vector((basis[0][2], basis[1][2], basis[2][2]))
+
+        pastern_end = fetlock_pos - z_up * (hoof_h * 0.42) + y_fw * (hoof_r * 0.30)
+        hoof_sole = pastern_end - z_up * (hoof_h * 0.62) + y_fw * (hoof_r * 0.20)
+
+        self.add_lofted_spine(
+            [
+                (fetlock_pos + z_up * (hoof_h * 0.16), hoof_r * 0.68, hoof_r * 0.70),
+                (fetlock_pos, hoof_r * 0.62, hoof_r * 0.64),
+                (pastern_end, hoof_r * 0.78, hoof_r * 0.80),
+            ],
+            segs=12,
+            up_hint=y_fw,
+            uv_zone=UV_ZONE_STONE,
+            part_id=part_id,
+            smooth=True,
+        )
+
+        # Feathered fetlock fur lock sweeping backward down behind pastern
+        feather_basis = _frame_from_forward_up(y_fw, _safe_norm(-z_up * 0.88 - y_fw * 0.48))
+        self.add_lofted_polygon(
+            [
+                (-hoof_r * 0.42, -hoof_r * 0.24),
+                (hoof_r * 0.42, -hoof_r * 0.24),
+                (hoof_r * 0.28, hoof_r * 0.24),
+                (-hoof_r * 0.28, hoof_r * 0.24),
+            ],
+            [
+                (-0.010, 0.90, 0.90, 0.0, 0.0),
+                (hoof_h * 0.42, 0.72, 0.72, 0.0, -hoof_r * 0.14),
+                (hoof_h * 0.82, 0.20, 0.20, 0.0, -hoof_r * 0.22),
+            ],
+            origin=fetlock_pos - y_fw * (hoof_r * 0.48) - z_up * (hoof_h * 0.04),
+            basis=feather_basis,
+            sharp_end=True,
+            uv_zone=UV_ZONE_STONE,
+            part_id=part_id,
+            smooth=True,
+        )
+
+        self.add_lofted_spine(
+            [
+                (pastern_end, hoof_r * 0.80, hoof_r * 0.84),
+                (0.5 * (pastern_end + hoof_sole) + y_fw * (hoof_r * 0.08), hoof_r * 1.04, hoof_r * 1.12),
+                (hoof_sole + y_fw * (hoof_r * 0.14), hoof_r * 1.18, hoof_r * 1.28),
+            ],
+            segs=12,
+            up_hint=y_fw,
+            ventral_flat=0.22,
+            uv_zone=UV_ZONE_BRONZE,
+            part_id=part_id,
+            smooth=False,
+        )
+
+    def add_pointed_equine_ear(
+        self,
+        base_pos: Vector,
+        tip_dir: Vector,
+        face_fwd: Vector,
+        ear_len: float = 0.128,
+        width_base: float = 0.056,
+        depth_base: float = 0.036,
+        side: float = 1.0,
+        part_id: int = PART_HEAD_JAW,
+    ):
+        """
+        Sculpts a sleek alert war-horse ear curving delicately inward toward the horn.
+        """
+        basis = _frame_from_forward_up(face_fwd, tip_dir)
+        y_fw = Vector((basis[0][1], basis[1][1], basis[2][1]))
+        z_up = Vector((basis[0][2], basis[1][2], basis[2][2]))
+
+        hw = 0.5 * width_base
+        hd = 0.5 * depth_base
+        ear_poly = [
+            (-hw, 0.24 * hd),
+            (-0.5 * hw, 0.40 * hd),
+            (0.5 * hw, 0.40 * hd),
+            (hw, 0.24 * hd),
+            (0.70 * hw, -0.78 * hd),
+            (0.0, -1.08 * hd),
+            (-0.70 * hw, -0.78 * hd),
+        ]
+        ear_slices = [
+            (-0.014, 0.82, 0.96, 0.0, 0.0),
+            (0.030, 1.04, 0.92, 0.0, 0.0),
+            (0.072, 0.78, 0.72, -side * 0.005, 0.003),
+            (0.106, 0.42, 0.44, -side * 0.011, 0.005),
+            (ear_len, 0.08, 0.12, -side * 0.015, 0.007),
+        ]
+        self.add_lofted_polygon(
+            ear_poly,
+            ear_slices,
+            origin=base_pos,
+            basis=basis,
+            sharp_end=True,
+            uv_zone=UV_ZONE_STONE,
+            part_id=part_id,
+            smooth=True,
+        )
+        inner_slices = [
+            (0.014, 0.62, 0.70, 0.0, 0.0),
+            (0.058, 0.66, 0.60, -side * 0.003, 0.002),
+            (ear_len * 0.76, 0.20, 0.28, -side * 0.008, 0.004),
+        ]
+        self.add_lofted_polygon(
+            [(-0.52 * hw, -0.10 * hd), (0.52 * hw, -0.10 * hd), (0.40 * hw, 0.44 * hd), (-0.40 * hw, 0.44 * hd)],
+            inner_slices,
+            origin=base_pos + y_fw * (0.28 * hd) + z_up * 0.004,
+            basis=basis,
+            sharp_end=True,
+            uv_zone=UV_ZONE_BRONZE,
+            part_id=part_id,
+            smooth=False,
+        )
+
+    def add_spiraling_alicorn_horn(
+        self,
+        base_pos: Vector,
+        axis_dir: Vector,
+        forward_hint: Vector,
+        length: float = 0.44,
+        r_base: float = 0.044,
+        part_id: int = PART_HEAD_JAW,
+    ):
+        """
+        Sculpts a tall, straight, steeply tapered striated/spiraling Unicorn War-Horn
+        rising boldly from the forehead without a clunky metal collar.
+        """
+        basis = _frame_from_forward_up(forward_hint, axis_dir)
+        x_rt = Vector((basis[0][0], basis[1][0], basis[2][0]))
+        y_fw = Vector((basis[0][1], basis[1][1], basis[2][1]))
+        z_ax = Vector((basis[0][2], basis[1][2], basis[2][2]))
+
+        u_span = 0.85
+        v_lo_st, v_hi_st = _zone_v_bounds(UV_ZONE_STONE)
+        n_rings = 24
+        segs = 14
+        rings = []
+        centers = []
+
+        for i in range(n_rings):
+            t = i / float(n_rings - 1)
+            center = base_pos + z_ax * (t * length * 0.94)
+            centers.append(center)
+            rb = r_base * ((1.0 - 0.90 * t) ** 0.92)
+            twist = t * 6.0 * 2.0 * math.pi
+            v_ring = _pingpong_v(t, v_lo_st, v_hi_st, repeats=3)
+            ring = []
+            for s in range(segs):
+                theta = (s / float(segs)) * 2.0 * math.pi
+                flute = 1.0 + 0.15 * math.cos(3.0 * theta - twist)
+                radial = x_rt * math.cos(theta) + y_fw * math.sin(theta)
+                co = center + radial * (rb * flute)
+                ring.append((self._new_vert(co, part_id), v_ring))
+            rings.append(ring)
+
+        for i in range(n_rings - 1):
+            r0, r1 = rings[i], rings[i + 1]
+            for s in range(segs):
+                sn = (s + 1) % segs
+                u0 = (s / float(segs)) * u_span
+                u1 = ((s + 1) / float(segs)) * u_span
+                self._add_face(
+                    [r0[s][0], r0[sn][0], r1[sn][0], r1[s][0]],
+                    [(u0, r0[s][1]), (u1, r0[sn][1]), (u1, r1[sn][1]), (u0, r1[s][1])],
+                    smooth=True,
+                )
+
+        c_start = self._new_vert(centers[0], part_id)
+        v_mid_st = 0.5 * (v_lo_st + v_hi_st)
+        for s in range(segs):
+            sn = (s + 1) % segs
+            self._add_face(
+                [c_start, rings[0][sn][0], rings[0][s][0]],
+                [(0.5, v_mid_st), (0.55, v_mid_st), (0.45, v_mid_st)],
+                smooth=False,
+            )
+
+        tip_apex = base_pos + z_ax * length
+        c_end = self._new_vert(tip_apex, part_id)
+        r_last = rings[-1]
+        for s in range(segs):
+            sn = (s + 1) % segs
+            self._add_face(
+                [c_end, r_last[s][0], r_last[sn][0]],
+                [(0.5 * u_span, v_hi_st), ((s / float(segs)) * u_span, r_last[s][1]), (((s + 1) / float(segs)) * u_span, r_last[sn][1])],
+                smooth=False,
+            )
+
+    def add_anatomical_unicorn_head(
+        self,
+        neck_pos: Vector,
+        forward_dir: Vector,
+        up_dir: Vector = Vector((0.0, 0.0, 1.0)),
+        scale: float = 1.0,
+        part_id: int = PART_HEAD_JAW,
+    ):
+        """
+        Fantasy Carved-Stone Sanctuary Unicorn Head:
+          - Chiseled aristocratic equine cranium -> slender arched nasal bridge -> flared nostrils
+          - Rounded muscular rear cheek jowl & clean jawline
+          - Bronze bridle noseband/bit rings + luminous celestial eyes + sleek pointed ears
+          - Sculpted wind-tossed stone forelock + 0.365m spiraling alicorn horn!
+        """
+        basis = _frame_from_forward_up(forward_dir, up_dir)
+        x_rt = Vector((basis[0][0], basis[1][0], basis[2][0]))
+        y_fw = Vector((basis[0][1], basis[1][1], basis[2][1]))
+        z_up = Vector((basis[0][2], basis[1][2], basis[2][2]))
+        s = scale
+        head_c = neck_pos + y_fw * (0.014 * s) + z_up * (0.022 * s)
+
+        skull_stations = [
+            (head_c - y_fw * (0.048 * s) - z_up * (0.010 * s), 0.056 * s, 0.058 * s),
+            (head_c - y_fw * (0.016 * s) + z_up * (0.008 * s), 0.090 * s, 0.094 * s),
+            (head_c + y_fw * (0.052 * s) + z_up * (0.014 * s), 0.078 * s, 0.088 * s),
+            (head_c + y_fw * (0.132 * s) + z_up * (0.002 * s), 0.056 * s, 0.064 * s),
+            (head_c + y_fw * (0.198 * s) - z_up * (0.004 * s), 0.050 * s, 0.056 * s),
+            (head_c + y_fw * (0.244 * s) - z_up * (0.006 * s), 0.052 * s, 0.050 * s),
+            (head_c + y_fw * (0.268 * s) - z_up * (0.012 * s), 0.038 * s, 0.036 * s),
+        ]
+        self.add_lofted_spine(
+            skull_stations,
+            segs=14,
+            up_hint=z_up,
+            dorsal_keel=0.10,
+            ventral_flat=0.08,
+            uv_zone=UV_ZONE_STONE,
+            part_id=part_id,
+            smooth=True,
+        )
+
+        # Muscular Cheek Jowl & Solid Squared Equine Mandible / Lower Lip
+        self.add_lofted_spine(
+            [
+                (head_c - y_fw * (0.006 * s) - z_up * (0.034 * s), 0.074 * s, 0.064 * s),
+                (head_c + y_fw * (0.062 * s) - z_up * (0.040 * s), 0.068 * s, 0.052 * s),
+                (head_c + y_fw * (0.140 * s) - z_up * (0.032 * s), 0.048 * s, 0.036 * s),
+                (head_c + y_fw * (0.214 * s) - z_up * (0.026 * s), 0.040 * s, 0.030 * s),
+                (head_c + y_fw * (0.252 * s) - z_up * (0.022 * s), 0.028 * s, 0.022 * s),
+            ],
+            segs=12,
+            up_hint=z_up,
+            uv_zone=UV_ZONE_STONE,
+            part_id=part_id,
+            smooth=True,
+        )
+
+        for sgn in (-1.0, 1.0):
+            nos_p = head_c + y_fw * (0.236 * s) + x_rt * (sgn * 0.035 * s) - z_up * (0.000 * s)
+            self.add_lofted_spine(
+                [
+                    (nos_p - y_fw * (0.018 * s), 0.018 * s, 0.018 * s),
+                    (nos_p, 0.022 * s, 0.022 * s),
+                    (nos_p + y_fw * (0.018 * s), 0.014 * s, 0.014 * s),
+                ],
+                segs=8,
+                up_hint=z_up,
+                uv_zone=UV_ZONE_STONE,
+                part_id=part_id,
+                smooth=True,
+            )
+
+            # Fierce slanted angry glowing almond eyes standing proudly under heavy angled brow ridges
+            eye_p = head_c + y_fw * (0.072 * s) + x_rt * (sgn * 0.074 * s) + z_up * (0.016 * s)
+            eye_ax = _safe_norm(y_fw * 0.88 + x_rt * (sgn * 0.25) - z_up * 0.40)
+            eye_out = _safe_norm(x_rt * (sgn * 0.88) + y_fw * 0.42)
+            self.add_lofted_spine(
+                [
+                    (eye_p - eye_ax * (0.026 * s), 0.008 * s, 0.008 * s),
+                    (eye_p, 0.021 * s, 0.022 * s),
+                    (eye_p + eye_ax * (0.026 * s), 0.008 * s, 0.008 * s),
+                ],
+                segs=8,
+                up_hint=eye_out,
+                uv_zone=UV_ZONE_RUNES,
+                part_id=part_id,
+            )
+
+            brow_p = head_c + y_fw * (0.068 * s) + x_rt * (sgn * 0.068 * s) + z_up * (0.042 * s)
+            self.add_lofted_spine(
+                [
+                    (brow_p - y_fw * (0.036 * s) + z_up * (0.010 * s), 0.019 * s, 0.014 * s),
+                    (brow_p, 0.020 * s, 0.015 * s),
+                    (brow_p + y_fw * (0.030 * s) - z_up * (0.014 * s), 0.016 * s, 0.012 * s),
+                ],
+                segs=8,
+                uv_zone=UV_ZONE_STONE,
+                part_id=part_id,
+                smooth=True,
+            )
+
+            ear_base = head_c + x_rt * (sgn * 0.058 * s) - y_fw * (0.020 * s) + z_up * (0.074 * s)
+            ear_dir = _safe_norm(z_up * 0.88 + x_rt * (sgn * 0.34) + y_fw * 0.14)
+            ear_fwd = _safe_norm(y_fw + x_rt * (sgn * 0.15))
+            self.add_pointed_equine_ear(
+                base_pos=ear_base,
+                tip_dir=ear_dir,
+                face_fwd=ear_fwd,
+                ear_len=0.100 * s,
+                width_base=0.052 * s,
+                depth_base=0.034 * s,
+                side=sgn,
+                part_id=part_id,
+            )
+
+        # Sharp Sculpted Flame-Blade Forelock Bangs flaring boldly around the horn base!
+        forelock_specs = (
+            (-0.048, 0.014, 0.080, -0.72, 0.58, -0.36, 0.140, 0.026, 0.014),
+            (-0.025, 0.034, 0.090, -0.36, 0.82, -0.34, 0.150, 0.028, 0.015),
+            ( 0.000, 0.046, 0.094,  0.00, 0.90, -0.34, 0.128, 0.026, 0.014),
+            ( 0.025, 0.034, 0.090,  0.36, 0.82, -0.34, 0.150, 0.028, 0.015),
+            ( 0.048, 0.014, 0.080,  0.72, 0.58, -0.36, 0.140, 0.026, 0.014),
+        )
+        for ox, oy, oz, dx, dy, dz, fl_len, fl_rx, fl_rz in forelock_specs:
+            p0 = head_c + x_rt * (ox * s) + y_fw * (oy * s) + z_up * (oz * s)
+            f_dir = _safe_norm(x_rt * dx + y_fw * dy + z_up * dz)
+            p1 = p0 + f_dir * (fl_len * 0.38 * s) + z_up * (0.016 * s)
+            p2 = p0 + f_dir * (fl_len * 0.72 * s) - z_up * (0.008 * s)
+            p3 = p0 + f_dir * (fl_len * 1.05 * s) - z_up * (0.026 * s)
+            self.add_lofted_spine(
+                [
+                    (p0, fl_rx * 0.90 * s, fl_rz * 0.90 * s),
+                    (p1, fl_rx * 1.00 * s, fl_rz * 1.00 * s),
+                    (p2, fl_rx * 0.36 * s, fl_rz * 0.36 * s),
+                    (p3, 0.002 * s, 0.002 * s),
+                ],
+                segs=8,
+                up_hint=z_up,
+                sharp_tip=True,
+                uv_zone=UV_ZONE_STONE,
+                part_id=part_id,
+                smooth=True,
+            )
+
+        # Tall Bold Straight Spiraling War-Unicorn Horn jutting steeply up-and-forward!
+        horn_base = head_c + y_fw * (0.040 * s) + z_up * (0.076 * s)
+        horn_axis = _safe_norm(z_up * 0.96 + y_fw * 0.28)
+        self.add_spiraling_alicorn_horn(
+            base_pos=horn_base,
+            axis_dir=horn_axis,
+            forward_hint=y_fw,
+            length=0.44 * s,
+            r_base=0.044 * s,
+            part_id=part_id,
+        )
+
 
 # ==============================================================================
 # 6 PURE ANATOMICAL CARVED-STONE DRAGON BREEDS
@@ -2590,6 +3925,687 @@ def _sculpt_king(sc: DragonSculptor):
     )
 
 
+_EXTRA_PIECE_HEIGHTS = {
+    "cat": 1.08,
+    "hyena": 1.12,
+    "unicorn": 1.62,
+}
+
+
+def _sculpt_cat(sc: DragonSculptor):
+    """
+    CAT PAWN VARIANT (1.08m) — 聖域の守護猫 (Carved-Stone Gothic Sanctuary Cat):
+       Alert sitting sanctuary guardian cat with plump cheeks, twin whisker pads,
+       sculpted stone whiskers, glowing slit-pupil rune eyes, pointed tufted ears,
+       cathedral bronze bell-collar, neat planted paws, and high S-curved tail.
+    """
+    sc.add_jagged_stone_crag(
+        seed=29, max_r=0.415, crag_h=0.195, spire_bias_y=0.01, slab_tilt=(0.04, -0.02, 0.08)
+    )
+
+    # PART_LOWER_BODY: Seated hindquarters & folded muscular feline haunches/hind paws (bottom Z ~ 0.160)
+    pelvis_stations = [
+        (Vector((0.0, -0.17, 0.228)), 0.120, 0.068),
+        (Vector((0.0, -0.13, 0.310)), 0.136, 0.114),
+        (Vector((0.0, -0.07, 0.395)), 0.120, 0.108),
+        (Vector((0.0, -0.02, 0.460)), 0.096, 0.092),
+    ]
+    sc.add_lofted_spine(
+        pelvis_stations,
+        segs=14,
+        dorsal_keel=0.0,
+        ventral_flat=0.10,
+        uv_zone=UV_ZONE_STONE,
+        part_id=PART_LOWER_BODY,
+    )
+
+    for sgn in (-1.0, 1.0):
+        haunch_stations = [
+            (Vector((sgn * 0.095, -0.14, 0.315)), 0.072, 0.082),
+            (Vector((sgn * 0.142, -0.03, 0.275)), 0.062, 0.068),
+            (Vector((sgn * 0.152, -0.12, 0.212)), 0.042, 0.042),
+            (Vector((sgn * 0.146, -0.04, 0.186)), 0.038, 0.026),
+        ]
+        sc.add_lofted_spine(
+            haunch_stations,
+            segs=10,
+            up_hint=Vector((sgn * 0.25, 0.65, 0.72)),
+            uv_zone=UV_ZONE_STONE,
+            part_id=PART_LOWER_BODY,
+        )
+        sc.add_feline_paw(
+            wrist_pos=Vector((sgn * 0.145, -0.02, 0.184)),
+            forward_dir=_safe_norm(Vector((sgn * 0.20, 0.98, 0.0))),
+            up_dir=Vector((0.0, 0.0, 1.0)),
+            paw_r=0.040,
+            part_id=PART_LOWER_BODY,
+        )
+
+    # PART_UPPER_BODY: Proud upright feline chest, smooth chest bib, bronze collar & rune bell
+    torso_stations = [
+        (Vector((0.0, -0.02, 0.435)), 0.112, 0.106),
+        (Vector((0.0, 0.032, 0.535)), 0.122, 0.118),
+        (Vector((0.0, 0.072, 0.635)), 0.098, 0.098),
+        (Vector((0.0, 0.092, 0.735)), 0.074, 0.076),
+    ]
+    sc.add_lofted_spine(
+        torso_stations,
+        segs=14,
+        up_hint=Vector((0.0, 1.0, 0.0)),
+        dorsal_keel=0.0,
+        ventral_flat=0.04,
+        uv_zone=UV_ZONE_STONE,
+        part_id=PART_UPPER_BODY,
+    )
+    # Soft sculpted chest ruff tucked smoothly into torso sternum
+    sc.add_lofted_spine(
+        [
+            (Vector((0.0, 0.108, 0.640)), 0.064, 0.042),
+            (Vector((0.0, 0.124, 0.555)), 0.062, 0.042),
+            (Vector((0.0, 0.098, 0.470)), 0.042, 0.032),
+        ],
+        segs=10,
+        up_hint=Vector((0.0, 1.0, 0.25)),
+        uv_zone=UV_ZONE_STONE,
+        part_id=PART_UPPER_BODY,
+    )
+    # Sleek Gothic cathedral bronze neck collar & glowing sanctuary chime bell
+    sc.add_closed_torus_collar(
+        center=Vector((0.0, 0.085, 0.680)),
+        axis_dir=Vector((0.0, 0.22, 0.97)),
+        r_major=0.092,
+        r_minor_x=0.011,
+        r_minor_z=0.012,
+        segs_major=22,
+        segs_minor=10,
+        uv_zone=UV_ZONE_BRONZE,
+        part_id=PART_UPPER_BODY,
+    )
+    sc.add_lofted_spine(
+        [
+            (Vector((0.0, 0.180, 0.650)), 0.013, 0.013),
+            (Vector((0.0, 0.184, 0.625)), 0.029, 0.028),
+            (Vector((0.0, 0.180, 0.600)), 0.022, 0.020),
+        ],
+        segs=10,
+        uv_zone=UV_ZONE_BRONZE,
+        part_id=PART_UPPER_BODY,
+    )
+    sc.add_lofted_spine(
+        [
+            (Vector((0.0, 0.190, 0.622)), 0.011, 0.011),
+            (Vector((0.0, 0.208, 0.618)), 0.015, 0.015),
+            (Vector((0.0, 0.190, 0.608)), 0.010, 0.010),
+        ],
+        segs=8,
+        uv_zone=UV_ZONE_RUNES,
+        part_id=PART_UPPER_BODY,
+    )
+
+    # PART_WEAPON_R (+X) & PART_SHIELD_L (-X): Smooth-shouldered upright cat forelegs & plush paws
+    for sgn, pid in ((1.0, PART_WEAPON_R), (-1.0, PART_SHIELD_L)):
+        fore_stations = [
+            (Vector((sgn * 0.060, 0.048, 0.568)), 0.044, 0.046),  # nested smoothly inside torso!
+            (Vector((sgn * 0.098, 0.068, 0.510)), 0.048, 0.050),
+            (Vector((sgn * 0.104, 0.088, 0.390)), 0.040, 0.042),
+            (Vector((sgn * 0.098, 0.132, 0.265)), 0.035, 0.036),
+            (Vector((sgn * 0.095, 0.158, 0.184)), 0.034, 0.026),
+        ]
+        sc.add_lofted_spine(
+            fore_stations,
+            segs=10,
+            up_hint=Vector((0.0, 0.0, 1.0)),
+            uv_zone=UV_ZONE_STONE,
+            part_id=pid,
+        )
+        sc.add_closed_torus_collar(
+            center=Vector((sgn * 0.096, 0.148, 0.222)),
+            axis_dir=Vector((0.0, -0.30, 0.95)),
+            r_major=0.038,
+            r_minor_x=0.006,
+            r_minor_z=0.007,
+            segs_major=14,
+            segs_minor=8,
+            uv_zone=UV_ZONE_BRONZE,
+            part_id=pid,
+        )
+        sc.add_feline_paw(
+            wrist_pos=Vector((sgn * 0.095, 0.165, 0.183)),
+            forward_dir=Vector((sgn * 0.05, 0.99, 0.0)),
+            up_dir=Vector((0.0, 0.0, 1.0)),
+            paw_r=0.040,
+            part_id=pid,
+        )
+
+    # PART_HEAD_JAW: Expressive sculpted Sanctuary Cat head with broad triangular ears
+    sc.add_anatomical_cat_head(
+        neck_pos=Vector((0.0, 0.092, 0.730)),
+        forward_dir=Vector((0.0, 0.99, -0.07)),
+        up_dir=Vector((0.0, 0.07, 0.99)),
+        scale=1.06,
+        part_id=PART_HEAD_JAW,
+    )
+
+    # PART_WINGS_TAIL: Silky smooth high S-curved feline tail with soft rounded tip
+    p0 = Vector((0.00, -0.18, 0.245))
+    p1 = Vector((0.18, -0.36, 0.300))
+    p2 = Vector((0.33, -0.24, 0.580))
+    p3 = Vector((0.23, -0.06, 0.815))
+    tail_stations = []
+    n_arc = 22
+    for i in range(n_arc):
+        t = i / float(n_arc - 1)
+        pt = _cubic_bezier(p0, p1, p2, p3, t)
+        r = 0.046 * (1.0 - t) + 0.026 * t
+        tail_stations.append((pt, r, r))
+    # Smooth dome taper at tail tip (zero blunt flat disk)
+    tail_stations.extend([
+        (Vector((0.215, -0.040, 0.835)), 0.022, 0.022),
+        (Vector((0.200, -0.026, 0.842)), 0.014, 0.014),
+        (Vector((0.190, -0.020, 0.842)), 0.005, 0.005),
+    ])
+    sc.add_lofted_spine(
+        tail_stations,
+        segs=10,
+        up_hint=Vector((0.0, 0.0, 1.0)),
+        sharp_tip=True,
+        uv_zone=UV_ZONE_STONE,
+        part_id=PART_WINGS_TAIL,
+    )
+
+
+def _sculpt_hyena(sc: DragonSculptor):
+    """
+    HYENA PAWN VARIANT (1.12m) — 魔獣ハイエナ (Fantasy Carved-Stone Fang-Hyena):
+       High-shouldered hunched predator with characteristic sloping hyena backline,
+       tall spiky dorsal mohawk mane across nape & withers, carved spotted-hyena hide rosettes,
+       heavy blunt snarling bone-crushing jaws, broad rounded ears, spiked war-collar
+       with chest rune talisman, firmly grounded clawed paws, and shaggy downward brush tail.
+    """
+    sc.add_jagged_stone_crag(
+        seed=31, max_r=0.425, crag_h=0.195, spire_bias_y=0.00, slab_tilt=(0.02, -0.02, 0.04)
+    )
+
+    # PART_LOWER_BODY: Smooth rounded rump sloping from mid-torso, muscular digitigrade hindlegs (paws Z ~ 0.192)
+    pelvis_stations = [
+        (Vector((0.0, -0.285, 0.345)), 0.030, 0.030),
+        (Vector((0.0, -0.235, 0.382)), 0.078, 0.082),
+        (Vector((0.0, -0.130, 0.440)), 0.108, 0.112),
+        (Vector((0.0, -0.020, 0.505)), 0.116, 0.120),
+    ]
+    sc.add_lofted_spine(
+        pelvis_stations,
+        segs=14,
+        dorsal_keel=0.14,
+        ventral_flat=0.16,
+        uv_zone=UV_ZONE_STONE,
+        part_id=PART_LOWER_BODY,
+    )
+
+    for sgn in (-1.0, 1.0):
+        hind_stations = [
+            (Vector((sgn * 0.090, -0.185, 0.380)), 0.068, 0.076),
+            (Vector((sgn * 0.136, -0.080, 0.320)), 0.056, 0.062),
+            (Vector((sgn * 0.146, -0.235, 0.246)), 0.040, 0.042),
+            (Vector((sgn * 0.138, -0.192, 0.194)), 0.036, 0.026),
+        ]
+        sc.add_lofted_spine(
+            hind_stations,
+            segs=10,
+            up_hint=Vector((sgn * 0.30, 0.65, 0.68)),
+            uv_zone=UV_ZONE_STONE,
+            part_id=PART_LOWER_BODY,
+        )
+        sc.add_canid_paw(
+            wrist_pos=Vector((sgn * 0.138, -0.182, 0.192)),
+            forward_dir=_safe_norm(Vector((sgn * 0.14, 0.99, 0.0))),
+            up_dir=Vector((0.0, 0.0, 1.0)),
+            paw_r=0.044,
+            part_id=PART_LOWER_BODY,
+        )
+
+    # PART_UPPER_BODY: Massive sloped-up withers, thick bull-neck, spiky mohawk mane, spotted hide & war-collar
+    torso_stations = [
+        (Vector((0.0, -0.03, 0.500)), 0.116, 0.120),
+        (Vector((0.0, +0.08, 0.590)), 0.138, 0.142),
+        (Vector((0.0, +0.16, 0.690)), 0.118, 0.128),
+        (Vector((0.0, +0.205, 0.775)), 0.088, 0.096),
+    ]
+    sc.add_lofted_spine(
+        torso_stations,
+        segs=14,
+        up_hint=Vector((0.0, -0.25, 0.96)),
+        dorsal_keel=0.22,
+        ventral_flat=0.12,
+        uv_zone=UV_ZONE_STONE,
+        part_id=PART_UPPER_BODY,
+    )
+
+    # True Tall Standing Hyena Dorsal Mohawk Mane (`UV_ZONE_SCALES`) rising proud above dorsal spine ridge!
+    mane_basis = _frame_from_forward_up(Vector((0.0, 0.78, 0.62)), Vector((0.0, -0.58, 0.81)))
+    mane_poly = [(-0.017, -0.036), (0.017, -0.036), (0.012, 0.036), (-0.012, 0.036)]
+    mane_crest = [
+        # (y_anchor, z_anchor, height_above_spine, chord_scale)
+        (+0.115, 0.805, 0.098, 0.90),
+        (+0.072, 0.768, 0.116, 1.04),
+        (+0.025, 0.722, 0.126, 1.12),
+        (-0.025, 0.672, 0.118, 1.05),
+        (-0.072, 0.618, 0.104, 0.95),
+        (-0.118, 0.562, 0.088, 0.86),
+        (-0.162, 0.506, 0.074, 0.76),
+    ]
+    for k_m, (my, mz, mh, ms) in enumerate(mane_crest):
+        tuft_len = mh * (1.06 if (k_m % 2 == 0) else 0.88)
+        sc.add_lofted_polygon(
+            mane_poly,
+            [
+                (-0.024, 1.15 * ms, 1.10 * ms, 0.0, 0.0),
+                (tuft_len * 0.30, 0.92 * ms, 0.88 * ms, 0.0, -0.008),
+                (tuft_len * 0.68, 0.54 * ms, 0.52 * ms, 0.0, -0.022),
+                (tuft_len, 0.10 * ms, 0.12 * ms, 0.0, -0.034),
+            ],
+            origin=Vector((0.0, my, mz)),
+            basis=mane_basis,
+            sharp_end=True,
+            uv_zone=UV_ZONE_SCALES,
+            part_id=PART_UPPER_BODY,
+            smooth=False,
+        )
+
+    # Iconic Carved Spotted-Hyena Hide Medallions cleanly inlaid on torso flanks & hindquarters
+    # (uses sculpted scaly stone zone for subtle matte/pattern contrast on both white & black marble)
+    rosette_spots = (
+        (0.118, +0.060, 0.610, 0.032, PART_UPPER_BODY),
+        (0.128, -0.005, 0.555, 0.036, PART_UPPER_BODY),
+        (0.110, -0.055, 0.505, 0.028, PART_UPPER_BODY),
+        (0.108, -0.145, 0.435, 0.034, PART_LOWER_BODY),
+        (0.102, -0.205, 0.390, 0.028, PART_LOWER_BODY),
+    )
+    for sx, sy, sz, sr, spid in rosette_spots:
+        for sgn in (-1.0, 1.0):
+            sc.add_lofted_spine(
+                [
+                    (Vector((sgn * (sx - 0.006), sy, sz)), sr * 0.95, sr * 0.82),
+                    (Vector((sgn * (sx + 0.011), sy, sz)), sr * 0.72, sr * 0.62),
+                    (Vector((sgn * (sx + 0.016), sy, sz)), sr * 0.25, sr * 0.22),
+                ],
+                segs=8,
+                up_hint=Vector((0.0, 0.0, 1.0)),
+                uv_zone=UV_ZONE_SCALES,
+                part_id=spid,
+            )
+
+    # Fantasy Gothic Spiked Bronze War-Collar + Front Sanctuary Rune Fang Talisman
+    collar_c = Vector((0.0, 0.165, 0.680))
+    collar_ax = _safe_norm(Vector((0.0, 0.62, 0.78)))
+    sc.add_closed_torus_collar(
+        center=collar_c,
+        axis_dir=collar_ax,
+        r_major=0.122,
+        r_minor_x=0.015,
+        r_minor_z=0.017,
+        segs_major=20,
+        segs_minor=8,
+        uv_zone=UV_ZONE_BRONZE,
+        part_id=PART_UPPER_BODY,
+    )
+    for k_sp in range(5):
+        ang = math.radians(-120.0 + k_sp * 60.0)
+        sp_out = _safe_norm(Vector((math.sin(ang), math.cos(ang) * 0.72, -math.cos(ang) * 0.25 + 0.15)))
+        sp_pos = collar_c + Vector((math.sin(ang) * 0.122, math.cos(ang) * 0.084, -math.cos(ang) * 0.055))
+        sc.add_curved_horn(
+            base_pos=sp_pos,
+            base_dir=sp_out,
+            curve_dir=collar_ax,
+            length=0.068,
+            r_base=0.017,
+            curve_rad=0.25,
+            rings=4,
+            segs=5,
+            uv_zone=UV_ZONE_BRONZE,
+            part_id=PART_UPPER_BODY,
+        )
+
+    # Glowing Rune War-Talisman Pendant hanging neatly on chest front below collar (zero floating fins!)
+    tal_pos = Vector((0.0, 0.268, 0.590))
+    tal_basis = _frame_from_forward_up(Vector((0.0, 0.30, 0.95)), Vector((0.0, 0.95, -0.30)))
+    sc.add_lofted_polygon(
+        [(-0.022, 0.0), (0.0, 0.028), (0.022, 0.0), (0.0, -0.028)],
+        [(-0.014, 0.5, 0.5, 0.0, 0.0), (0.0, 1.0, 1.0, 0.0, 0.0), (0.016, 0.35, 0.35, 0.0, 0.0)],
+        origin=tal_pos,
+        basis=tal_basis,
+        uv_zone=UV_ZONE_BRONZE,
+        part_id=PART_UPPER_BODY,
+        smooth=False,
+    )
+    sc.add_lofted_polygon(
+        [(-0.013, 0.0), (0.0, 0.018), (0.013, 0.0), (0.0, -0.018)],
+        [(0.002, 0.7, 0.7, 0.0, 0.0), (0.015, 0.95, 0.95, 0.0, 0.0), (0.024, 0.3, 0.3, 0.0, 0.0)],
+        origin=tal_pos,
+        basis=tal_basis,
+        uv_zone=UV_ZONE_RUNES,
+        part_id=PART_UPPER_BODY,
+        smooth=False,
+    )
+
+    # PART_WEAPON_R (+X) & PART_SHIELD_L (-X): Long powerful sturdy forelegs & armored bracers
+    for sgn, pid in ((1.0, PART_WEAPON_R), (-1.0, PART_SHIELD_L)):
+        fore_stations = [
+            (Vector((sgn * 0.082, +0.105, 0.610)), 0.054, 0.056),
+            (Vector((sgn * 0.126, +0.115, 0.515)), 0.052, 0.054),
+            (Vector((sgn * 0.122, +0.075, 0.375)), 0.044, 0.046),
+            (Vector((sgn * 0.112, +0.145, 0.255)), 0.038, 0.040),
+            (Vector((sgn * 0.108, +0.195, 0.190)), 0.036, 0.026),
+        ]
+        sc.add_lofted_spine(
+            fore_stations,
+            segs=10,
+            up_hint=Vector((0.0, 0.0, 1.0)),
+            uv_zone=UV_ZONE_STONE,
+            part_id=pid,
+        )
+        sc.add_closed_torus_collar(
+            center=Vector((sgn * 0.110, +0.168, 0.232)),
+            axis_dir=Vector((0.0, -0.35, 0.93)),
+            r_major=0.042,
+            r_minor_x=0.008,
+            r_minor_z=0.009,
+            segs_major=14,
+            segs_minor=6,
+            uv_zone=UV_ZONE_BRONZE,
+            part_id=pid,
+        )
+        sc.add_canid_paw(
+            wrist_pos=Vector((sgn * 0.108, +0.205, 0.188)),
+            forward_dir=Vector((sgn * 0.06, 0.99, 0.0)),
+            up_dir=Vector((0.0, 0.0, 1.0)),
+            paw_r=0.044,
+            part_id=pid,
+        )
+
+    # PART_HEAD_JAW: Heavy blunt snarling Fantasy Fang-Hyena Skull with broad rounded ears
+    sc.add_anatomical_hyena_head(
+        neck_pos=Vector((0.0, +0.200, 0.770)),
+        forward_dir=Vector((0.0, 0.96, -0.25)),
+        up_dir=Vector((0.0, 0.25, 0.96)),
+        scale=1.02,
+        part_id=PART_HEAD_JAW,
+    )
+
+    # PART_WINGS_TAIL: Fiercely tapered pointed Hyena Tail curving down-back to a sharp tip (all Z >= 0.206m)
+    tail_stations = [
+        (Vector((0.00, -0.260, 0.352)), 0.032, 0.032),
+        (Vector((0.014, -0.315, 0.324)), 0.036, 0.038),
+        (Vector((0.026, -0.365, 0.290)), 0.030, 0.032),
+        (Vector((0.038, -0.412, 0.256)), 0.020, 0.021),
+        (Vector((0.048, -0.456, 0.228)), 0.010, 0.011),
+        (Vector((0.060, -0.508, 0.206)), 0.002, 0.002),
+    ]
+    sc.add_lofted_spine(
+        tail_stations,
+        segs=10,
+        up_hint=Vector((0.0, 0.0, 1.0)),
+        dorsal_keel=0.14,
+        sharp_tip=True,
+        uv_zone=UV_ZONE_STONE,
+        part_id=PART_WINGS_TAIL,
+    )
+    # Tapered fur-tuft ridge along upper edge leading smoothly into the sharp tail tip (`UV_ZONE_SCALES`)
+    tail_tuft_basis = _frame_from_forward_up(Vector((0.0, -1.0, 0.0)), Vector((0.05, -0.62, 0.78)))
+    for t_x, t_y, t_z, t_l in ((0.016, -0.315, 0.335, 0.048), (0.028, -0.365, 0.300, 0.052), (0.039, -0.410, 0.262, 0.038)):
+        sc.add_lofted_polygon(
+            [(-0.010, -0.020), (0.010, -0.020), (0.007, 0.020), (-0.007, 0.020)],
+            [(-0.012, 1.0, 1.0, 0.0, 0.0), (t_l * 0.55, 0.62, 0.68, 0.0, -0.012), (t_l, 0.10, 0.12, 0.0, -0.022)],
+            origin=Vector((t_x, t_y, t_z)),
+            basis=tail_tuft_basis,
+            sharp_end=True,
+            uv_zone=UV_ZONE_SCALES,
+            part_id=PART_WINGS_TAIL,
+            smooth=False,
+        )
+
+
+
+def _sculpt_unicorn(sc: DragonSculptor):
+    """
+    UNICORN KNIGHT VARIANT (1.62m) — 聖域のユニコーン (Stately Grounded Sanctuary Unicorn):
+       Noble carved-stone sacred steed standing proudly on ALL FOUR bronze hooves atop a
+       Gothic sanctuary crag (equal sole level Z ~ 0.184m so both forehooves and hindhooves
+       rest squarely on the crag slab AND flush on the chessboard in no-base mode),
+       muscular haunches and arched war-horse crest neck, celestial rune chest medallion,
+       silky wind-swept marble mane locks, spiraling 1.62m alicorn horn, and plume tail.
+    """
+    sc.add_jagged_stone_crag(
+        seed=57, max_r=0.445, crag_h=0.205, spire_bias_y=0.00, slab_tilt=(0.02, -0.01, 0.04)
+    )
+
+    def _subdivide_to_max_step(
+        pts: list[tuple[Vector, float, float]], max_step: float = 0.056
+    ) -> list[tuple[Vector, float, float]]:
+        out = [pts[0]]
+        for (p0, rx0, ry0), (p1, rx1, ry1) in zip(pts, pts[1:]):
+            n_sub = max(1, math.ceil((p1 - p0).length / max_step))
+            for k in range(1, n_sub + 1):
+                t_s = k / float(n_sub)
+                out.append((
+                    p0.lerp(p1, t_s),
+                    rx0 + (rx1 - rx0) * t_s,
+                    ry0 + (ry1 - ry0) * t_s,
+                ))
+        return out
+
+    # Unified seamless muscular war-unicorn torso: compact croup -> broad ribcage -> deep muscular chest -> thick arched neck
+    body_rear = _subdivide_to_max_step([
+        (Vector((0.0, -0.305, 0.725)), 0.095, 0.102),
+        (Vector((0.0, -0.240, 0.788)), 0.166, 0.180),
+        (Vector((0.0, -0.145, 0.798)), 0.182, 0.200),
+        (Vector((0.0, -0.020, 0.792)), 0.178, 0.198),
+    ])
+    body_horiz_front = _subdivide_to_max_step([
+        (Vector((0.0, -0.020, 0.792)), 0.178, 0.198),
+        (Vector((0.0, +0.135, 0.812)), 0.210, 0.234),
+    ])
+    body_chest = _subdivide_to_max_step([
+        (Vector((0.0, +0.135, 0.812)), 0.210, 0.234),
+        (Vector((0.0, +0.215, 0.868)), 0.196, 0.216),
+        (Vector((0.0, +0.205, 0.962)), 0.158, 0.176),
+        (Vector((0.0, +0.184, 1.052)), 0.134, 0.152),
+    ])
+    body_neck_lower = _subdivide_to_max_step([
+        (Vector((0.0, +0.184, 1.052)), 0.134, 0.152),
+        (Vector((0.0, +0.174, 1.135)), 0.114, 0.132),
+        (Vector((0.0, +0.182, 1.205)), 0.094, 0.108),
+    ])
+    body_neck_upper = _subdivide_to_max_step([
+        (Vector((0.0, +0.182, 1.205)), 0.094, 0.108),
+        (Vector((0.0, +0.194, 1.268)), 0.080, 0.090),
+        (Vector((0.0, +0.218, 1.305)), 0.068, 0.076),
+        (Vector((0.0, +0.252, 1.298)), 0.050, 0.056),
+    ])
+    body_pts = (
+        body_rear
+        + body_horiz_front[1:]
+        + body_chest[1:]
+        + body_neck_lower[1:]
+        + body_neck_upper[1:]
+    )
+    n_upper_body_pts = (
+        len(body_horiz_front[1:])
+        + len(body_chest[1:])
+        + len(body_neck_lower[1:])
+    )
+    body_pids = (
+        [PART_LOWER_BODY] * len(body_rear)
+        + [PART_UPPER_BODY] * n_upper_body_pts
+        + [PART_HEAD_JAW] * len(body_neck_upper[1:])
+    )
+    n_flank_torso_rings = (
+        len(body_rear)
+        + len(body_horiz_front[1:])
+        + max(0, len(body_chest[1:]) - 1)
+        - 1
+    )
+    sc.add_lofted_spine(
+        body_pts,
+        segs=16,
+        up_hint=Vector((0.0, -0.35, 0.94)),
+        dorsal_keel=0.06,
+        ventral_flat=0.08,
+        uv_zone=UV_ZONE_STONE,
+        part_id=PART_UPPER_BODY,
+        part_ids=body_pids,
+        flank_down_rings=n_flank_torso_rings,
+        smooth=True,
+    )
+
+    # Bilateral Sculpted Pectoral Breast Muscles jutting prominently in front of shoulders
+    for sgn, pid in ((1.0, PART_UPPER_BODY), (-1.0, PART_UPPER_BODY)):
+        sc.add_lofted_spine(
+            [
+                (Vector((sgn * 0.032, +0.165, 0.938)), 0.066, 0.076),
+                (Vector((sgn * 0.064, +0.236, 0.856)), 0.090, 0.106),
+                (Vector((sgn * 0.050, +0.258, 0.775)), 0.078, 0.092),
+                (Vector((sgn * 0.025, +0.205, 0.715)), 0.050, 0.056),
+            ],
+            segs=10,
+            up_hint=Vector((0.0, 1.0, 0.2)),
+            uv_zone=(0.714, 0.766),
+            part_id=pid,
+            smooth=True,
+        )
+
+    for sgn in (-1.0, 1.0):
+        # Heavy muscular stallion thigh tapering into a crisp Z-bent hock, slim cannon, and bold flared hoof
+        hind_pts = _subdivide_to_max_step([
+            (Vector((sgn * 0.042, -0.190, 0.785)), 0.108, 0.134),
+            (Vector((sgn * 0.092, -0.172, 0.718)), 0.114, 0.142),
+            (Vector((sgn * 0.128, -0.116, 0.618)), 0.094, 0.112),
+            (Vector((sgn * 0.140, -0.205, 0.505)), 0.064, 0.074),
+            (Vector((sgn * 0.142, -0.274, 0.436)), 0.048, 0.054),
+            (Vector((sgn * 0.142, -0.222, 0.320)), 0.032, 0.034),
+            (Vector((sgn * 0.142, -0.165, 0.240)), 0.029, 0.031),
+        ])
+        sc.add_lofted_spine(
+            hind_pts,
+            segs=14,
+            up_hint=Vector((sgn * 0.15, 0.95, 0.15)),
+            dorsal_keel=0.04,
+            uv_zone=UV_ZONE_STONE,
+            part_id=PART_LOWER_BODY,
+            smooth=True,
+        )
+        sc.add_equine_hoof(
+            fetlock_pos=Vector((sgn * 0.142, -0.165, 0.240)),
+            forward_dir=_safe_norm(Vector((sgn * 0.05, 0.99, 0.0))),
+            up_dir=Vector((0.0, 0.0, 1.0)),
+            hoof_r=0.055,
+            hoof_h=0.060,
+            part_id=PART_LOWER_BODY,
+        )
+
+    # Sharp Jagged Flame-Blade Dorsal Crest Mane along arched neck (Poll -> Withers)
+    n_mane = 9
+    for k_m in range(n_mane):
+        t_n = k_m / float(n_mane - 1)
+        z_m = 1.310 - 0.390 * t_n
+        y_m = 0.138 - 0.048 * t_n
+        lat = (0.010 if (k_m % 2 == 0) else -0.010) * (0.4 + 0.6 * t_n)
+        m_len = (0.165 + 0.030 * math.sin(t_n * math.pi)) * (1.0 - 0.12 * t_n)
+        m_dir = _safe_norm(Vector((lat * 1.8, -0.80, 0.60 - 0.24 * t_n)))
+        p0 = Vector((lat * 0.25, y_m, z_m))
+        p1 = p0 + m_dir * (m_len * 0.36) + Vector((0.0, -0.008, 0.014))
+        p2 = p0 + m_dir * (m_len * 0.72) + Vector((0.0, -0.014, -0.008))
+        p3 = p0 + m_dir * m_len + Vector((0.0, -0.012, -0.022))
+        r_lat = 0.015 * (1.0 - 0.12 * t_n)
+        r_vert = 0.044 * (1.0 - 0.12 * t_n)
+        mane_pid = PART_HEAD_JAW if z_m >= 1.24 else PART_UPPER_BODY
+        sc.add_lofted_spine(
+            [
+                (p0, r_lat * 0.90, r_vert * 0.92),
+                (p1, r_lat * 1.00, r_vert * 1.02),
+                (p2, r_lat * 0.36, r_vert * 0.38),
+                (p3, 0.002, 0.003),
+            ],
+            segs=8,
+            up_hint=Vector((0.0, -0.2, 0.98)),
+            sharp_tip=True,
+            uv_zone=UV_ZONE_STONE,
+            part_id=mane_pid,
+            smooth=True,
+        )
+
+    # PART_WEAPON_R (+X) & PART_SHIELD_L (-X): Sculpted Muscular Forearm -> Tapered Cannon -> Bold Hoof (Z ~ 0.184)
+    for sgn, pid, fet_y in (
+        (1.0, PART_WEAPON_R, 0.232),
+        (-1.0, PART_SHIELD_L, 0.198),
+    ):
+        fore_pts = _subdivide_to_max_step([
+            (Vector((sgn * 0.046, +0.155, 0.855)), 0.088, 0.110),
+            (Vector((sgn * 0.104, +0.180, 0.768)), 0.102, 0.120),
+            (Vector((sgn * 0.136, +0.168, 0.635)), 0.072, 0.084),
+            (Vector((sgn * 0.138, +0.214, 0.485)), 0.044, 0.048),
+            (Vector((sgn * 0.138, fet_y - 0.015, 0.375)), 0.034, 0.036),
+            (Vector((sgn * 0.138, fet_y, 0.240)), 0.029, 0.031),
+        ])
+        sc.add_lofted_spine(
+            fore_pts,
+            segs=14,
+            up_hint=Vector((0.0, 1.0, 0.0)),
+            dorsal_keel=0.04,
+            uv_zone=UV_ZONE_STONE,
+            part_id=pid,
+            smooth=True,
+        )
+        sc.add_equine_hoof(
+            fetlock_pos=Vector((sgn * 0.138, fet_y, 0.240)),
+            forward_dir=_safe_norm(Vector((sgn * 0.04, 0.99, 0.0))),
+            up_dir=Vector((0.0, 0.0, 1.0)),
+            hoof_r=0.055,
+            hoof_h=0.060,
+            part_id=pid,
+        )
+
+    # PART_HEAD_JAW: Fierce War-Unicorn Head, Chunky Flame Bangs & Tall Spiraling Horn
+    sc.add_anatomical_unicorn_head(
+        neck_pos=Vector((0.0, +0.200, 1.252)),
+        forward_dir=Vector((0.0, 0.88, -0.47)),
+        up_dir=Vector((0.0, 0.47, 0.88)),
+        scale=1.05,
+        part_id=PART_HEAD_JAW,
+    )
+
+    # PART_WINGS_TAIL: Sweeping Bold 3-Prong Jagged Banner Tail (within R <= 0.54, Z >= 0.28)
+    tail_root = Vector((0.0, -0.290, 0.785))
+    tail_locks = (
+        ( 0.00,  -0.46, 0.86, -0.53, 0.62, -0.51, 0.36, 0.082),
+        (-0.048, -0.43, 0.76, -0.51, 0.51, -0.45, 0.29, 0.062),
+        ( 0.048, -0.44, 0.80, -0.52, 0.56, -0.46, 0.41, 0.058),
+    )
+    for ox, my1, mz1, my2, mz2, ey, ez, rm in tail_locks:
+        p0 = tail_root
+        p1 = Vector((ox * 0.8, my1, mz1))
+        p2 = Vector((ox * 1.35, my2, mz2))
+        p3 = Vector((ox * 0.90, ey, ez))
+        pts = []
+        n_t = 14
+        for i in range(n_t):
+            t = i / float(n_t - 1)
+            pt = _cubic_bezier(p0, p1, p2, p3, t)
+            prof = math.sin(min(1.0, t * 1.10) * math.pi * 0.72)
+            taper = (1.0 - t) ** 1.15
+            rad = max(0.003, rm * (0.45 + 0.78 * prof) * taper)
+            pts.append((pt, rad * 0.85, rad * 1.22))
+        sc.add_lofted_spine(
+            pts,
+            segs=8,
+            up_hint=Vector((0.0, 0.2, 0.98)),
+            sharp_tip=True,
+            uv_zone=UV_ZONE_STONE,
+            part_id=PART_WINGS_TAIL,
+            smooth=True,
+        )
+
+
 _PIECE_BUILDERS = {
     "pawn": _sculpt_pawn,
     "rook": _sculpt_rook,
@@ -2597,6 +4613,9 @@ _PIECE_BUILDERS = {
     "bishop": _sculpt_bishop,
     "queen": _sculpt_queen,
     "king": _sculpt_king,
+    "cat": _sculpt_cat,
+    "hyena": _sculpt_hyena,
+    "unicorn": _sculpt_unicorn,
 }
 
 
@@ -2613,7 +4632,7 @@ def build_piece_mesh_data(piece_name: str) -> tuple[bpy.types.Mesh, list[int]]:
     if key not in _PIECE_BUILDERS:
         raise ValueError(f"Unknown dragon piece '{piece_name}'. Expected one of {tuple(_PIECE_BUILDERS.keys())}.")
 
-    target_h = float(PIECE_HEIGHTS[key])
+    target_h = float(PIECE_HEIGHTS.get(key, _EXTRA_PIECE_HEIGHTS.get(key, 1.08)))
     sc = DragonSculptor()
     _PIECE_BUILDERS[key](sc)
 

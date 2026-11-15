@@ -121,8 +121,11 @@ for (const key of texKeys) {
 const modelMap = {
   './assets/models/gothic_cathedral_webp.glb': path.join(tmpDir, 'gothic_cathedral_webp.glb'),
   './assets/models/pawn.glb': path.join(rootDir, 'public', 'assets', 'models', 'pawn.glb'),
+  './assets/models/cat.glb': path.join(rootDir, 'public', 'assets', 'models', 'cat.glb'),
+  './assets/models/hyena.glb': path.join(rootDir, 'public', 'assets', 'models', 'hyena.glb'),
   './assets/models/rook.glb': path.join(rootDir, 'public', 'assets', 'models', 'rook.glb'),
   './assets/models/knight.glb': path.join(rootDir, 'public', 'assets', 'models', 'knight.glb'),
+  './assets/models/unicorn.glb': path.join(rootDir, 'public', 'assets', 'models', 'unicorn.glb'),
   './assets/models/bishop.glb': path.join(rootDir, 'public', 'assets', 'models', 'bishop.glb'),
   './assets/models/queen.glb': path.join(rootDir, 'public', 'assets', 'models', 'queen.glb'),
   './assets/models/king.glb': path.join(rootDir, 'public', 'assets', 'models', 'king.glb')

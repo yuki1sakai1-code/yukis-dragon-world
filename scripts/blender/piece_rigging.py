@@ -102,6 +102,12 @@ def _resolve_piece_key_and_height(
 ) -> Tuple[str, float]:
     """Resolve canonical dragon breed key and standardized target height H."""
     key = (piece_name or "pawn").lower().strip()
+    if key == "cat":
+        return "cat", 1.08
+    if key == "hyena":
+        return "hyena", 1.12
+    if key == "unicorn":
+        return "unicorn", 1.62
     if key in PIECE_HEIGHTS:
         return key, float(PIECE_HEIGHTS[key])
     for spec_name, spec_h in PIECE_SPECS:
@@ -117,6 +123,30 @@ def _resolve_piece_key_and_height(
 # ==============================================================================
 def _piece_joint_defaults(piece_key: str, H: float) -> Dict[str, Vector]:
     """Breed-aware fallback anatomical branch bone pivots (`eb.head`)."""
+    if piece_key == "unicorn":
+        # Stately Grounded Sanctuary Unicorn (4 grounded hooves, high arched neck, rump plume tail)
+        return {
+            "Head_Jaw": Vector((0.0, 0.21, 0.77 * H)),
+            "Weapon_R": Vector((0.10, 0.15, 0.51 * H)),
+            "Shield_L": Vector((-0.10, 0.15, 0.51 * H)),
+            "Wings_Tail": Vector((0.0, -0.26, 0.45 * H)),
+        }
+    if piece_key == "hyena":
+        # Fantasy Carved-Stone Sanctuary Hyena (High sloped withers -> low rump)
+        return {
+            "Head_Jaw": Vector((0.0, 0.20, 0.68 * H)),
+            "Weapon_R": Vector((0.12, 0.11, 0.48 * H)),
+            "Shield_L": Vector((-0.12, 0.11, 0.48 * H)),
+            "Wings_Tail": Vector((0.0, -0.24, 0.32 * H)),
+        }
+    if piece_key == "cat":
+        # Seated Carved-Stone Gothic Sanctuary Cat
+        return {
+            "Head_Jaw": Vector((0.0, 0.095, 0.66 * H)),
+            "Weapon_R": Vector((0.092, 0.078, 0.51 * H)),
+            "Shield_L": Vector((-0.092, 0.078, 0.51 * H)),
+            "Wings_Tail": Vector((0.0, -0.19, 0.23 * H)),
+        }
     if piece_key == "pawn":
         # Quadruped Hatchling Gargoyle Drake
         return {
@@ -286,7 +316,7 @@ def _compute_spine_and_branch_pivots(
     z_spine_hi = _clamp(0.72 * H, z_spine_mid + 0.16, 0.84 * H)
 
     heads: Dict[str, Vector] = {}
-    is_quadruped = piece_key in ("pawn", "rook")
+    is_quadruped = piece_key in ("pawn", "rook", "cat", "hyena", "unicorn")
     is_hydra = piece_key == "bishop"
 
     # 1. Head_Jaw: neck-base / dorsal-crest junction nearest PART_UPPER_BODY
@@ -355,8 +385,8 @@ def _compute_spine_and_branch_pivots(
     verts_wt = part_coords.get(PART_WINGS_TAIL, [])
     if len(verts_wt) >= 4:
         seam_wt_up = seam_upper.get(PART_WINGS_TAIL, [])
-        has_upper_wing_junction = len(seam_wt_up) >= 3
-        if not has_upper_wing_junction and kd_upper is not None:
+        has_upper_wing_junction = (piece_key not in ("cat", "hyena", "unicorn")) and (len(seam_wt_up) >= 3)
+        if (piece_key not in ("cat", "hyena", "unicorn")) and not has_upper_wing_junction and kd_upper is not None:
             min_d_up = min(kd_upper.find(c)[2] for c in verts_wt)
             has_upper_wing_junction = min_d_up <= max(0.12, 0.08 * H)
 

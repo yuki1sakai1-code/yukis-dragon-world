@@ -128,6 +128,9 @@
         <button id="btn-toggle-ui" class="gothic-btn icon-btn" title="UIパネル表示切替 (Hキー)">
           👁️ <span class="btn-label">HUD</span>
         </button>
+        <button id="btn-dev-tools" class="gothic-btn icon-btn" title="開発者向け：モンスターの色彩パターン設定パネルを開閉">
+          🎨 <span class="btn-label">配色</span>
+        </button>
       </div>
     </header>
 
@@ -325,6 +328,125 @@
         </div>
       </div>
 
+      <!-- Pawn Appearance Setting (Dragon Drake / Sanctuary Cat / Fang-Hyena) -->
+      <div class="panel-section">
+        <div class="section-header">
+          <h2>🐾 ポーン駒の外見</h2>
+        </div>
+        <div class="control-group" style="margin-top: 5px;">
+          <select id="pawn-variant-select" class="gothic-select full-width" title="ポーンに当たる駒の外見（幼竜ドレイク / 聖域の守護猫 / 魔獣ハイエナ）を入れ替えます">
+            <option value="pawn" selected>幼竜ドレイク (デフォルト)</option>
+            <option value="cat">聖域の守護猫 (ネコ)</option>
+            <option value="hyena">魔獣ハイエナ (ファンタジー)</option>
+          </select>
+        </div>
+        <div class="pedestal-btn-grid" style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; margin-top: 6px;">
+          <button type="button" id="btn-pawn-dragon" class="gothic-btn active" style="padding: 6px 3px; font-size: 0.76rem; white-space: nowrap;" title="ポーンを幼竜ドレイクにする">
+            🐉 幼竜
+          </button>
+          <button type="button" id="btn-pawn-cat" class="gothic-btn" style="padding: 6px 3px; font-size: 0.76rem; white-space: nowrap;" title="ポーンを聖域の守護猫にする">
+            🐈 ネコ
+          </button>
+          <button type="button" id="btn-pawn-hyena" class="gothic-btn" style="padding: 6px 3px; font-size: 0.76rem; white-space: nowrap;" title="ポーンを魔獣ハイエナにする">
+            🐺 ハイエナ
+          </button>
+        </div>
+      </div>
+
+      <!-- Knight Appearance Setting (Sky-Wyvern <-> Sanctuary Unicorn) -->
+      <div class="panel-section">
+        <div class="section-header">
+          <h2>🐴 ナイト駒の外見</h2>
+        </div>
+        <div class="control-group" style="margin-top: 5px;">
+          <select id="knight-variant-select" class="gothic-select full-width" title="双翼ワイバーン（ナイト）の外見（双翼ワイバーン / 聖域のユニコーン）を入れ替えます">
+            <option value="knight" selected>双翼ワイバーン (デフォルト)</option>
+            <option value="unicorn">聖域のユニコーン (一角獣)</option>
+          </select>
+        </div>
+        <div class="pedestal-btn-grid" style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px;">
+          <button type="button" id="btn-knight-wyvern" class="gothic-btn active" style="padding: 6px 4px; font-size: 0.78rem; white-space: nowrap;" title="ナイトを双翼ワイバーンにする">
+            🦅 ワイバーン
+          </button>
+          <button type="button" id="btn-knight-unicorn" class="gothic-btn" style="padding: 6px 4px; font-size: 0.78rem; white-space: nowrap;" title="ナイトを聖域のユニコーンにする">
+            🦄 ユニコーン
+          </button>
+        </div>
+      </div>
+
+      <!-- Developer Color Studio (Extensible per-monster color & shader tester) -->
+      <div class="panel-section dev-color-section" id="dev-color-section">
+        <div class="section-header">
+          <h2>🎨 開発者カラー設定</h2>
+          <button type="button" id="btn-dev-color-toggle" class="gothic-btn dev-collapse-btn" aria-expanded="false" title="開発者向けカラーテスト機能を開閉">
+            開く ▾
+          </button>
+        </div>
+        <div id="dev-color-body" class="dev-color-body hidden">
+          <div class="control-group" style="margin-top: 4px;">
+            <label for="dev-monster-select">対象モンスター (自動登録一覧)</label>
+            <select id="dev-monster-select" class="gothic-select full-width"></select>
+          </div>
+          <label class="dev-auto-switch-row" title="対象モンスターを選択した際、ポーン・ナイトの見た目を盤面へ自動反映する">
+            <input type="checkbox" id="chk-dev-auto-variant" checked />
+            <span>選択モンスターを自動で盤面へ表示</span>
+          </label>
+
+          <div class="dev-row-label">対象軍勢 (Army)</div>
+          <div class="dev-segmented-grid">
+            <button type="button" id="btn-dev-army-black" class="gothic-btn active">⚫ 黒曜竜 (黒)</button>
+            <button type="button" id="btn-dev-army-white" class="gothic-btn">⚪ 白竜石 (白)</button>
+          </div>
+
+          <div class="dev-row-label">ベース質感 (Base Shader)</div>
+          <div class="dev-segmented-grid">
+            <button type="button" id="btn-dev-base-light" class="gothic-btn active">💎 発色コート</button>
+            <button type="button" id="btn-dev-base-obsidian" class="gothic-btn">🪨 黒曜ダーク</button>
+          </div>
+
+          <div class="dev-row-label">カラープリセット (1クリック試着)</div>
+          <div id="dev-color-swatches" class="dev-color-swatches"></div>
+
+          <div class="dev-custom-pickers">
+            <label class="dev-picker-item">
+              <span>体色 Coat</span>
+              <div class="dev-picker-input-wrap">
+                <input type="color" id="dev-color-picker" value="#1e6b42" />
+                <span id="dev-color-hex" class="dev-hex-code">#1E6B42</span>
+              </div>
+            </label>
+            <label class="dev-picker-item">
+              <span>発光 Glow</span>
+              <div class="dev-picker-input-wrap">
+                <input type="color" id="dev-emissive-picker" value="#2ee88a" />
+                <span id="dev-emissive-hex" class="dev-hex-code">#2EE88A</span>
+              </div>
+            </label>
+          </div>
+
+          <div class="dev-sliders">
+            <label class="dev-range-row">
+              <span>粗さ (Roughness)</span>
+              <input type="range" id="dev-roughness-range" min="0.20" max="0.95" step="0.02" value="0.76" />
+              <span id="dev-roughness-val" class="dev-range-val">0.76</span>
+            </label>
+            <label class="dev-range-row">
+              <span>金属感 (Metalness)</span>
+              <input type="range" id="dev-metalness-range" min="0.00" max="0.90" step="0.02" value="0.24" />
+              <span id="dev-metalness-val" class="dev-range-val">0.24</span>
+            </label>
+          </div>
+
+          <div class="dev-action-grid">
+            <button type="button" id="btn-dev-swap-armies" class="gothic-btn" title="選択中モンスターの黒軍・白軍の色を入れ替える">⇄ 黒白入替</button>
+            <button type="button" id="btn-dev-reset-one" class="gothic-btn" title="選択中のモンスターの選択軍をデフォルト色へ戻す">↺ 選択戻す</button>
+            <button type="button" id="btn-dev-reset-all" class="gothic-btn" title="全モンスターのカラーテスト設定を初期化する">🧹 全て戻す</button>
+            <button type="button" id="btn-dev-export" class="gothic-btn gold-btn" title="現在の配色設定JSONをコピー＆表示する">📋 設定コピー</button>
+          </div>
+          <pre id="dev-export-preview" class="dev-export-preview hidden"></pre>
+        </div>
+      </div>
+
       <!-- Voice / Runic Dragon Command -->
       <div class="panel-section">
         <div class="section-header">
@@ -403,7 +525,7 @@
       </div>
 
 
-      <!-- Battle Support (Undo & Oracle Hint) -->
+      <!-- Battle Support (Undo & Oracle Hint & AI vs AI) -->
       <div class="panel-section support-section" id="battle-support-section">
         <div class="section-header">
           <h2>🛡️ 対戦サポート</h2>
@@ -412,6 +534,9 @@
           <button id="btn-undo" class="gothic-btn" title="直前の手を取り消して戻します（対AI戦では自分の手番まで戻ります）">↩️ 待った</button>
           <button id="btn-hint" class="gothic-btn" title="AIが現在の局面からおすすめの最善手候補を紫色で表示します">🔮 神託</button>
         </div>
+        <button id="btn-ai-vs-ai" class="gothic-btn full-width" style="margin-top: 6px;" title="石造竜群の自律AI同士による自動対戦（AI vs AI観戦モード）">
+          🤖 AI vs AI 自動対局
+        </button>
       </div>
 
       <!-- Sanctum Battle Scenarios & Actions -->
@@ -452,6 +577,10 @@
           <button type="button" id="btn-mobile-hint" class="gothic-btn mobile-support-item">
             <span class="support-item-title">🔮 神託</span>
             <span class="support-item-desc">AIが最善手候補を紫で表示</span>
+          </button>
+          <button type="button" id="btn-mobile-ai-vs-ai" class="gothic-btn mobile-support-item" title="石造竜群の自律AI同士による自動対局 (AI vs AI観戦モード)">
+            <span class="support-item-title" id="mobile-support-ava-title">🤖 AI vs AI 対戦</span>
+            <span class="support-item-desc" id="mobile-support-ava-desc">石造竜群のAI自動対局 (観戦)</span>
           </button>
         </div>
       </div>

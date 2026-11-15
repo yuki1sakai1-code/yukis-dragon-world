@@ -72,6 +72,12 @@ _IDENTITY_POSE = ((0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
 
 def _normalize_piece_name(piece_name: str) -> str:
     raw = (piece_name or "pawn").strip().lower()
+    if raw == "unicorn" or "unicorn" in raw:
+        return "unicorn"
+    if raw == "hyena" or "hyena" in raw:
+        return "hyena"
+    if raw == "cat" or "cat" in raw:
+        return "cat"
     if raw in PIECE_HEIGHTS:
         return raw
     if raw in _PIECE_ALIASES:
@@ -164,8 +170,41 @@ def _build_idle_track_poses(piece_key: str) -> tuple[list[tuple[int, dict]], boo
             track_poses.append((f, poses))
         return track_poses, True
 
-    # Breed-specific reptilian/draconic idle parameters for the other 5 dragon breeds
+    # Breed-specific reptilian/draconic idle parameters for the other breeds
     cfg = {
+        "unicorn": {
+            # Stately Grounded Sanctuary Unicorn: calm chest breath while keeping all 4 hooves planted
+            "lift_z": 0.006, "surge_y": 0.003,
+            "low_rx": 2.0, "low_ry": 1.6, "low_rz": 1.2,
+            "upp_rx": -3.2, "upp_ry": -2.2, "upp_rz": -1.4,
+            "hd_rx": -4.2, "hd_ry": 8.5, "hd_rz": 4.0,
+            "wr_rx": -2.4, "wr_ry": 2.0, "wr_rz": -2.0,
+            "sl_rx": -2.4, "sl_ry": -2.0, "sl_rz": 2.0,
+            "wt_rx": -8.0, "wt_ry": 13.5, "wt_rz": 7.5,
+            "tail_2x": 0.55,
+        },
+        "hyena": {
+            # Fantasy Fang-Hyena: heavy predator breath, low prowling head scan, bristled brush-tail wag
+            "lift_z": 0.007, "surge_y": 0.005,
+            "low_rx": 2.6, "low_ry": 2.2, "low_rz": 1.6,
+            "upp_rx": -3.8, "upp_ry": -2.8, "upp_rz": -1.8,
+            "hd_rx": -5.5, "hd_ry": 11.0, "hd_rz": 5.5,     # sly roving hyena cackle head-turn!
+            "wr_rx": -4.2, "wr_ry": 3.5, "wr_rz": -3.5,
+            "sl_rx": 4.0,  "sl_ry": -3.5, "sl_rz": 3.5,
+            "wt_rx": -9.0, "wt_ry": 13.5, "wt_rz": 7.0,     # bushy brush-tail twitch!
+            "tail_2x": 0.55,
+        },
+        "cat": {
+            # Sanctuary Stone Guardian Cat: tranquil breathing, curious head-cock, fluid tail swish!
+            "lift_z": 0.005, "surge_y": 0.003,
+            "low_rx": 1.8, "low_ry": 1.5, "low_rz": 1.0,
+            "upp_rx": -2.8, "upp_ry": -2.0, "upp_rz": -1.2,
+            "hd_rx": -4.0, "hd_ry": 11.5, "hd_rz": 7.5,     # adorable curious feline head tilt!
+            "wr_rx": -3.2, "wr_ry": 2.5, "wr_rz": -2.5,
+            "sl_rx": 2.8,  "sl_ry": -2.5, "sl_rz": 2.5,
+            "wt_rx": -6.0, "wt_ry": 15.0, "wt_rz": 9.5,     # rhythmic curved-tail swish!
+            "tail_2x": 0.65,
+        },
         "pawn": {
             # Quadruped Stone Hatchling Drake: crouched reptile breathing, inquisitive head-cock, claw flex
             "lift_z": 0.008, "surge_y": 0.006,
@@ -278,6 +317,74 @@ def _build_idle_track_poses(piece_key: str) -> tuple[list[tuple[int, dict]], boo
 def _build_move_track_poses(piece_key: str) -> tuple[list[tuple[int, dict]], bool]:
     z0 = _zero_pose_dict()
 
+    if piece_key == "hyena":
+        # Loping Hyena Canter: heavy sloped-shoulder bobbing stride + trailing brush tail
+        return [
+            (1, z0),
+            (8, {
+                "Root":        _IDENTITY_POSE,
+                "Spine_Lower": ((0.000,  0.030, 0.020), (-10.0, -5.5,  3.5)),
+                "Spine_Upper": ((0.000,  0.012, 0.008), (-13.0,  6.5, -4.0)),
+                "Head_Jaw":    ((0.000,  0.010, -0.002), ( 11.0, -5.5,  3.0)),
+                "Weapon_R":    ((0.000,  0.024, 0.016), (-25.0,  9.0, -9.0)),
+                "Shield_L":    ((0.000, -0.016, 0.004), ( 18.0,  7.0,  7.0)),
+                "Wings_Tail":  ((0.000,  0.000, 0.008), ( 20.0, -12.0, 6.0)),
+            }),
+            (18, {
+                "Root":        _IDENTITY_POSE,
+                "Spine_Lower": ((0.000,  0.044, 0.012), (-12.5,  0.0,  0.0)),
+                "Spine_Upper": ((0.000,  0.016, 0.000), ( -9.5,  0.0,  0.0)),
+                "Head_Jaw":    ((0.000,  0.014, -0.004), (  9.5,  0.0,  0.0)),
+                "Weapon_R":    ((0.000,  0.008, 0.008), ( -8.0,  4.0,  5.0)),
+                "Shield_L":    ((0.000,  0.008, 0.008), ( -8.0, -4.0, -5.0)),
+                "Wings_Tail":  ((0.000,  0.000, 0.012), (-16.0,  0.0,  0.0)),
+            }),
+            (27, {
+                "Root":        _IDENTITY_POSE,
+                "Spine_Lower": ((0.000,  0.028, 0.018), ( -9.5,  5.5, -3.5)),
+                "Spine_Upper": ((0.000,  0.010, 0.008), (-12.5, -6.5,  4.0)),
+                "Head_Jaw":    ((0.000,  0.010, -0.002), ( 10.5,  5.5, -3.0)),
+                "Weapon_R":    ((0.000, -0.016, 0.004), ( 18.0, -7.0, -7.0)),
+                "Shield_L":    ((0.000,  0.024, 0.016), (-25.0, -9.0,  9.0)),
+                "Wings_Tail":  ((0.000,  0.000, 0.008), ( 20.0, 12.0, -6.0)),
+            }),
+            (36, z0),
+        ], True
+
+    if piece_key == "cat":
+        # Nimble Bounding Feline Pounce-Stride: graceful spring forward with alternating paws & sweeping tail!
+        return [
+            (1, z0),
+            (8, {
+                "Root":        _IDENTITY_POSE,
+                "Spine_Lower": ((0.000,  0.026, 0.024), (-9.0,  -4.0,  2.5)),
+                "Spine_Upper": ((0.000,  0.010, 0.008), (-11.0,  5.5, -3.0)),
+                "Head_Jaw":    ((0.000,  0.008, 0.002), ( 11.0, -4.5,  2.0)),
+                "Weapon_R":    ((0.000,  0.022, 0.018), (-24.0,  8.0, -8.0)),
+                "Shield_L":    ((0.000, -0.012, 0.006), ( 16.0,  6.0,  6.0)),
+                "Wings_Tail":  ((0.000,  0.000, 0.008), ( 16.0, -14.0, 8.0)),
+            }),
+            (18, {
+                "Root":        _IDENTITY_POSE,
+                "Spine_Lower": ((0.000,  0.040, 0.016), (-11.0,  0.0,  0.0)),
+                "Spine_Upper": ((0.000,  0.014, 0.002), ( -7.5,  0.0,  0.0)),
+                "Head_Jaw":    ((0.000,  0.010, 0.000), (  9.0,  0.0,  0.0)),
+                "Weapon_R":    ((0.000,  0.008, 0.010), ( -7.0,  3.5,  5.0)),
+                "Shield_L":    ((0.000,  0.008, 0.010), ( -7.0, -3.5, -5.0)),
+                "Wings_Tail":  ((0.000,  0.000, 0.012), (-12.0,  0.0,  0.0)),
+            }),
+            (27, {
+                "Root":        _IDENTITY_POSE,
+                "Spine_Lower": ((0.000,  0.024, 0.022), ( -8.5,  4.0, -2.5)),
+                "Spine_Upper": ((0.000,  0.008, 0.008), (-10.5, -5.5,  3.0)),
+                "Head_Jaw":    ((0.000,  0.008, 0.002), ( 10.5,  4.5, -2.0)),
+                "Weapon_R":    ((0.000, -0.012, 0.006), ( 16.0, -6.0, -6.0)),
+                "Shield_L":    ((0.000,  0.022, 0.018), (-24.0, -8.0,  8.0)),
+                "Wings_Tail":  ((0.000,  0.000, 0.008), ( 16.0, 14.0, -8.0)),
+            }),
+            (36, z0),
+        ], True
+
     if piece_key == "pawn":
         # Bounding Quadruped Prowl Surge: spinal flexion/extension + alternating foreclaw stride!
         return [
@@ -342,6 +449,49 @@ def _build_move_track_poses(piece_key: str) -> tuple[list[tuple[int, dict]], boo
                 "Weapon_R":    ((0.000, -0.014, 0.000), ( 16.0, -6.0, -6.0)),
                 "Shield_L":    ((0.000,  0.024, 0.016), (-24.0, -8.0,  8.0)),
                 "Wings_Tail":  ((0.000,  0.000, 0.004), ( 14.0, -20.0, 8.0)),
+            }),
+            (36, z0),
+        ], True
+
+    if piece_key == "unicorn":
+        # Celestial Rearing Gallop (paired with L-shaped parabolic leap!): arched stallion lunge & galloping hooves!
+        return [
+            (1, z0),
+            (8, {
+                "Root":        _IDENTITY_POSE,
+                "Spine_Lower": ((0.000,  0.032, 0.036), (-10.0,  2.5,  1.5)),
+                "Spine_Upper": ((0.000,  0.014, 0.012), (-12.5, -3.5, -2.0)),
+                "Head_Jaw":    ((0.000,  0.004, 0.001), ( -9.0,  3.5,  1.5)),
+                "Weapon_R":    ((0.000,  0.022, 0.024), ( 22.0,  8.0, -8.0)),
+                "Shield_L":    ((0.000, -0.010, 0.012), (-24.0, -8.0,  8.0)),
+                "Wings_Tail":  ((0.000, -0.012, 0.014), (-22.0,  8.0,  6.0)),
+            }),
+            (16, {
+                "Root":        _IDENTITY_POSE,
+                "Spine_Lower": ((0.000,  0.048, 0.052), (-13.0, -2.5, -1.5)),
+                "Spine_Upper": ((0.000,  0.020, 0.018), (-15.0,  3.5,  2.0)),
+                "Head_Jaw":    ((0.000,  0.005, 0.002), (-12.0, -3.5, -1.5)),
+                "Weapon_R":    ((0.000, -0.012, 0.014), (-26.0, 10.0,  8.0)),
+                "Shield_L":    ((0.000,  0.026, 0.026), ( 24.0, -10.0, -8.0)),
+                "Wings_Tail":  ((0.000, -0.016, 0.018), (-28.0, -10.0, -7.0)),
+            }),
+            (25, {
+                "Root":        _IDENTITY_POSE,
+                "Spine_Lower": ((0.000,  0.034, 0.036), (-10.5,  2.0,  1.2)),
+                "Spine_Upper": ((0.000,  0.014, 0.012), (-12.5, -3.0, -1.5)),
+                "Head_Jaw":    ((0.000,  0.004, 0.001), ( -8.5,  3.0,  1.2)),
+                "Weapon_R":    ((0.000,  0.020, 0.020), ( 18.0,  6.0, -6.0)),
+                "Shield_L":    ((0.000, -0.008, 0.010), (-20.0, -6.0,  6.0)),
+                "Wings_Tail":  ((0.000, -0.010, 0.012), (-20.0,  8.0,  5.0)),
+            }),
+            (31, {
+                "Root":        _IDENTITY_POSE,
+                "Spine_Lower": ((0.000,  0.016, 0.018), ( -5.0, -1.0,  0.0)),
+                "Spine_Upper": ((0.000,  0.006, 0.006), ( -6.0,  1.5,  0.0)),
+                "Head_Jaw":    ((0.000,  0.002, 0.000), ( -4.0,  0.0,  0.0)),
+                "Weapon_R":    ((0.000,  0.008, 0.008), (-10.0,  3.0,  3.0)),
+                "Shield_L":    ((0.000,  0.008, 0.008), ( 10.0, -3.0, -3.0)),
+                "Wings_Tail":  ((0.000, -0.004, 0.006), (-10.0, -4.0, -3.0)),
             }),
             (36, z0),
         ], True
@@ -511,6 +661,102 @@ def _build_move_track_poses(piece_key: str) -> tuple[list[tuple[int, dict]], boo
 def _build_attack_track_poses(piece_key: str) -> tuple[list[tuple[int, dict]], bool]:
     z0 = _zero_pose_dict()
 
+    if piece_key == "hyena":
+        # Savage Hyena Lunge: Coils onto low haunches -> Ferocious Forward Bone-Crushing Jaw Snap + Heavy Forepaw Slam!
+        return [
+            (1, z0),
+            (6, {
+                "Root":        _IDENTITY_POSE,
+                "Spine_Lower": ((0.000, -0.052, -0.014), ( 17.0, -6.0, -2.5)),
+                "Spine_Upper": ((0.000, -0.018,  0.012), ( 21.0,  6.0,  2.5)),
+                "Head_Jaw":    ((0.000, -0.012,  0.010), ( 20.0, -8.0,  4.0)),
+                "Weapon_R":    ((0.018, -0.016,  0.022), ( 28.0, -14.0, -20.0)),
+                "Shield_L":    ((-0.018, -0.016, 0.022), ( 28.0,  14.0,  20.0)),
+                "Wings_Tail":  ((0.000,  0.000,  0.012), (-32.0,  10.0, -10.0)),
+            }),
+            (11, {
+                "Root":        _IDENTITY_POSE,
+                "Spine_Lower": ((0.000,  0.130,  0.028), (-20.0,  5.0,  2.0)),
+                "Spine_Upper": ((0.000,  0.036,  0.004), (-22.0,  7.0,  3.0)),
+                "Head_Jaw":    ((0.000,  0.052, -0.012), (-30.0, -7.0, -4.0)),   # Bone-crushing jaw lunge!
+                "Weapon_R":    ((-0.016, 0.048, -0.010), (-34.0, 20.0, 18.0)),
+                "Shield_L":    ((0.016,  0.048, -0.010), (-34.0, -20.0, -18.0)),
+                "Wings_Tail":  ((0.000,  0.012,  0.018), ( 22.0, -8.0, 12.0)),
+            }),
+            (15, {
+                # Gnashing tear shake
+                "Root":        _IDENTITY_POSE,
+                "Spine_Lower": ((0.000,  0.115,  0.022), (-18.0, -5.5, -2.5)),
+                "Spine_Upper": ((0.000,  0.030,  0.002), (-20.0, -7.5, -3.0)),
+                "Head_Jaw":    ((0.000,  0.044, -0.008), (-25.0, 14.0,  7.0)),
+                "Weapon_R":    ((-0.014, 0.040, -0.008), (-30.0, 18.0, 16.0)),
+                "Shield_L":    ((0.014,  0.042, -0.008), (-32.0, -20.0, -18.0)),
+                "Wings_Tail":  ((0.000,  0.008,  0.014), ( 16.0, 10.0, -10.0)),
+            }),
+            (22, {
+                "Root":        _IDENTITY_POSE,
+                "Spine_Lower": ((0.000,  0.070,  0.014), (-12.0,  3.0,  1.5)),
+                "Spine_Upper": ((0.000,  0.018,  0.002), (-14.0,  4.0,  2.0)),
+                "Head_Jaw":    ((0.000,  0.022, -0.004), (-15.0, -5.0, -2.5)),
+                "Weapon_R":    ((0.000,  0.022,  0.000), (-18.0, 10.0, 10.0)),
+                "Shield_L":    ((0.000,  0.022,  0.000), (-18.0, -10.0, -10.0)),
+                "Wings_Tail":  ((0.000,  0.004,  0.006), (  8.0, -4.0,  6.0)),
+            }),
+            (36, z0),
+        ], False
+
+    if piece_key == "cat":
+        # Sanctuary Cat: Coils low onto haunches -> Lightning Pounce + High Right-Paw Cat Claw Swipe!
+        return [
+            (1, z0),
+            (6, {
+                "Root":        _IDENTITY_POSE,
+                "Spine_Lower": ((0.000, -0.045, -0.014), ( 16.0, -5.0, -2.0)),
+                "Spine_Upper": ((0.000, -0.016,  0.010), ( 20.0,  5.0,  2.0)),
+                "Head_Jaw":    ((0.000, -0.010,  0.008), ( 18.0, -6.0,  3.5)),
+                "Weapon_R":    ((0.018, -0.016,  0.026), ( 30.0, -18.0, -24.0)),
+                "Shield_L":    ((-0.012, -0.012, 0.010), ( 18.0,  10.0,  14.0)),
+                "Wings_Tail":  ((0.000,  0.000,  0.012), (-26.0,  12.0, -10.0)),
+            }),
+            (11, {
+                "Root":        _IDENTITY_POSE,
+                "Spine_Lower": ((0.000,  0.115,  0.030), (-18.0,  4.5,  2.0)),
+                "Spine_Upper": ((0.000,  0.032,  0.006), (-20.0,  6.5,  3.0)),
+                "Head_Jaw":    ((0.000,  0.038, -0.006), (-22.0, -6.0, -3.0)),
+                "Weapon_R":    ((-0.020, 0.056,  0.028), (-36.0, 26.0, 22.0)),   # Swift right cat-paw swipe!
+                "Shield_L":    ((0.012,  0.036, -0.008), (-28.0, -16.0, -14.0)),
+                "Wings_Tail":  ((0.000,  0.010,  0.016), ( -6.0, -10.0, 12.0)),
+            }),
+            (14, {
+                "Root":        _IDENTITY_POSE,
+                "Spine_Lower": ((0.000,  0.128,  0.032), (-19.5,  5.0,  2.0)),
+                "Spine_Upper": ((0.000,  0.036,  0.008), (-21.0,  7.0,  3.0)),
+                "Head_Jaw":    ((0.000,  0.044, -0.008), (-24.0, -8.0, -4.0)),
+                "Weapon_R":    ((-0.026, 0.064,  0.020), (-37.5, 30.0, 26.0)),
+                "Shield_L":    ((0.014,  0.040, -0.010), (-30.0, -18.0, -16.0)),
+                "Wings_Tail":  ((0.000,  0.012,  0.018), ( -8.0, -12.0, 14.0)),
+            }),
+            (20, {
+                "Root":        _IDENTITY_POSE,
+                "Spine_Lower": ((0.000,  0.088,  0.018), (-14.0, -4.0, -2.0)),
+                "Spine_Upper": ((0.000,  0.024,  0.004), (-16.0, -6.0, -2.5)),
+                "Head_Jaw":    ((0.000,  0.028, -0.004), (-18.0,  8.0,  4.0)),
+                "Weapon_R":    ((-0.012, 0.038,  0.008), (-26.0, 16.0, 14.0)),
+                "Shield_L":    ((0.012,  0.030, -0.006), (-22.0, -12.0, -10.0)),
+                "Wings_Tail":  ((0.000,  0.006,  0.010), ( -4.0,  10.0, -8.0)),
+            }),
+            (28, {
+                "Root":        _IDENTITY_POSE,
+                "Spine_Lower": ((0.000,  0.032,  0.006), ( -5.5,  1.5,  0.5)),
+                "Spine_Upper": ((0.000,  0.008,  0.000), ( -6.5,  2.0,  1.0)),
+                "Head_Jaw":    ((0.000,  0.008,  0.000), ( -7.0, -2.5, -1.0)),
+                "Weapon_R":    ((0.000,  0.012,  0.004), (-10.0,  6.0,  5.0)),
+                "Shield_L":    ((0.000,  0.012,  0.002), (-10.0, -6.0, -5.0)),
+                "Wings_Tail":  ((0.000,  0.002,  0.004), ( -2.0, -4.0,  4.0)),
+            }),
+            (36, z0),
+        ], False
+
     if piece_key == "pawn":
         # Quadruped Stone Hatchling Drake:
         # Coils back onto haunches -> Explosive forward pounce + double foreclaw maul + snapping jaw-bite!
@@ -637,6 +883,69 @@ def _build_attack_track_poses(piece_key: str) -> tuple[list[tuple[int, dict]], b
                 "Weapon_R":    ((0.000,  0.008, -0.004), ( -8.0,  3.0,  3.0)),
                 "Shield_L":    ((0.000,  0.008, -0.004), ( -8.0, -3.0, -3.0)),
                 "Wings_Tail":  ((0.000,  0.000,  0.002), (  0.0,  4.0, -2.0)),
+            }),
+            (36, z0),
+        ], False
+
+    if piece_key == "unicorn":
+        # Stately Grounded Unicorn:
+        # Starts planted on all 4 hooves (f=1) -> dramatic rear-up wind-up (f=6) ->
+        # Controlled forward horn-lance thrust & cushioned stomp return (f=11..12)!
+        return [
+            (1, z0),
+            (6, {
+                "Root":        _IDENTITY_POSE,
+                "Spine_Lower": ((0.000, -0.045,  0.058), ( 19.0, -4.0,  1.5)),
+                "Spine_Upper": ((0.000, -0.014,  0.024), ( 22.0,  4.0, -1.5)),
+                "Head_Jaw":    ((0.000, -0.004,  0.004), ( 15.0, -4.0,  2.0)),
+                "Weapon_R":    ((0.012,  0.008,  0.042), ( 32.0, -10.0, -14.0)),
+                "Shield_L":    ((-0.012, 0.008,  0.042), ( 30.0,  10.0,  14.0)),
+                "Wings_Tail":  ((0.000, -0.014,  0.020), (-26.0,  0.0,  10.0)),
+            }),
+            (11, {
+                "Root":        _IDENTITY_POSE,
+                "Spine_Lower": ((0.000,  0.102,  0.034), (-11.0,  4.0,  2.0)),
+                "Spine_Upper": ((0.000,  0.028,  0.012), (-14.0,  5.0,  2.5)),
+                "Head_Jaw":    ((0.000,  0.010, -0.003), (-28.0, -4.0, -2.0)),
+                "Weapon_R":    ((-0.008, 0.028,  0.012), (-20.0, 10.0,  10.0)),
+                "Shield_L":    ((0.008,  0.028,  0.012), (-20.0, -10.0, -10.0)),
+                "Wings_Tail":  ((0.000,  0.022,  0.016), (-18.0,  4.0, -10.0)),
+            }),
+            (12, {
+                "Root":        _IDENTITY_POSE,
+                "Spine_Lower": ((0.000,  0.114,  0.036), (-12.5,  5.0,  2.5)),
+                "Spine_Upper": ((0.000,  0.032,  0.014), (-15.5,  6.0,  3.0)),
+                "Head_Jaw":    ((0.000,  0.012, -0.004), (-31.0, -5.0, -2.5)),
+                "Weapon_R":    ((-0.010, 0.032,  0.012), (-22.0, 12.0,  12.0)),
+                "Shield_L":    ((0.010,  0.032,  0.012), (-22.0, -12.0, -12.0)),
+                "Wings_Tail":  ((0.000,  0.024,  0.018), (-20.0,  5.0, -12.0)),
+            }),
+            (17, {
+                "Root":        _IDENTITY_POSE,
+                "Spine_Lower": ((0.000,  0.098,  0.018), (-14.5, -4.0, -2.0)),
+                "Spine_Upper": ((0.000,  0.026,  0.004), (-17.0, -5.0, -2.5)),
+                "Head_Jaw":    ((0.000,  0.008, -0.003), (-22.0,  8.0,  4.0)),
+                "Weapon_R":    ((-0.008, 0.032, -0.006), (-26.0, 10.0,  10.0)),
+                "Shield_L":    ((0.008,  0.032, -0.006), (-26.0, -10.0, -10.0)),
+                "Wings_Tail":  ((0.000,  0.016,  0.012), (-12.0, -4.0,  6.0)),
+            }),
+            (24, {
+                "Root":        _IDENTITY_POSE,
+                "Spine_Lower": ((0.000,  0.052,  0.010), ( -8.0,  2.5,  1.0)),
+                "Spine_Upper": ((0.000,  0.014,  0.002), ( -9.5,  3.0,  1.0)),
+                "Head_Jaw":    ((0.000,  0.018, -0.004), (-10.0, -2.5, -1.0)),
+                "Weapon_R":    ((0.000,  0.016,  0.000), (-14.0,  6.0,  6.0)),
+                "Shield_L":    ((0.000,  0.016,  0.000), (-14.0, -6.0, -6.0)),
+                "Wings_Tail":  ((0.000,  0.008,  0.006), ( -6.0,  2.0, -3.0)),
+            }),
+            (30, {
+                "Root":        _IDENTITY_POSE,
+                "Spine_Lower": ((0.000,  0.018,  0.004), ( -3.0,  1.0,  0.0)),
+                "Spine_Upper": ((0.000,  0.004,  0.000), ( -3.5,  1.0,  0.0)),
+                "Head_Jaw":    ((0.000,  0.006,  0.000), ( -3.5, -1.0,  0.0)),
+                "Weapon_R":    ((0.000,  0.006,  0.000), ( -5.0,  2.0,  2.0)),
+                "Shield_L":    ((0.000,  0.006,  0.000), ( -5.0, -2.0, -2.0)),
+                "Wings_Tail":  ((0.000,  0.002,  0.002), ( -2.0,  0.0,  0.0)),
             }),
             (36, z0),
         ], False
@@ -906,6 +1215,74 @@ def _build_attack_track_poses(piece_key: str) -> tuple[list[tuple[int, dict]], b
 def _build_hit_track_poses(piece_key: str) -> tuple[list[tuple[int, dict]], bool]:
     z0 = _zero_pose_dict()
 
+    if piece_key == "hyena":
+        # Snarling Hyena Skitter Recoil + Shaggy Mane Head-Shake
+        return [
+            (1, z0),
+            (5, {
+                "Root":        _IDENTITY_POSE,
+                "Spine_Lower": ((0.018, -0.075, 0.016), (16.0, 12.0, -7.0)),
+                "Spine_Upper": ((0.000, -0.018, 0.008), (19.0, 15.0, -9.0)),
+                "Head_Jaw":    ((0.000,  0.000, 0.000), (20.0, 18.0, -12.0)),
+                "Weapon_R":    ((0.022, -0.014, 0.016), (18.0, -20.0, -24.0)),
+                "Shield_L":    ((-0.022, -0.014, 0.016), (18.0, 20.0, 24.0)),
+                "Wings_Tail":  ((0.000,  0.000, 0.014), (-30.0, -14.0, 14.0)),
+            }),
+            (11, {
+                "Root":        _IDENTITY_POSE,
+                "Spine_Lower": ((-0.014, -0.052, 0.006), ( 8.0, -10.0,  5.0)),
+                "Spine_Upper": ((0.000, -0.010, 0.000), (10.0, -14.0,  7.0)),
+                "Head_Jaw":    ((0.000,  0.008, 0.000), (-8.0, -25.0, 17.0)),
+                "Weapon_R":    ((0.014, -0.008, 0.008), (10.0, -12.0, -14.0)),
+                "Shield_L":    ((-0.014, -0.008, 0.008), (10.0, 12.0, 14.0)),
+                "Wings_Tail":  ((0.000,  0.000, 0.008), (-16.0, 14.0, -14.0)),
+            }),
+            (17, {
+                "Root":        _IDENTITY_POSE,
+                "Spine_Lower": ((0.010, -0.038, 0.004), ( 4.0,  8.0, -4.0)),
+                "Spine_Upper": ((0.000, -0.006, 0.000), ( 5.0, 11.0, -6.0)),
+                "Head_Jaw":    ((0.000,  0.008, 0.000), (-9.0, 22.0, -15.0)),
+                "Weapon_R":    ((0.010,  0.000, 0.004), (-6.0,  8.0,  8.0)),
+                "Shield_L":    ((-0.010, 0.000, 0.004), (-6.0, -8.0, -8.0)),
+                "Wings_Tail":  ((0.000,  0.000, 0.006), (-10.0, -12.0, 12.0)),
+            }),
+            (28, z0),
+        ], False
+
+    if piece_key == "cat":
+        # Startled Feline Arched-Back Hiss Recoil + Head Shake + Bristled Tail Whip
+        return [
+            (1, z0),
+            (5, {
+                "Root":        _IDENTITY_POSE,
+                "Spine_Lower": ((0.014, -0.068, 0.018), (15.0,  10.0, -6.0)),
+                "Spine_Upper": ((0.000, -0.016, 0.012), (18.0,  14.0, -8.0)),
+                "Head_Jaw":    ((0.000,  0.000, 0.002), (18.0,  16.0, -10.0)),
+                "Weapon_R":    ((0.020, -0.014, 0.018), (16.0, -20.0, -24.0)),
+                "Shield_L":    ((-0.020, -0.014, 0.018), (16.0,  20.0,  24.0)),
+                "Wings_Tail":  ((0.000,  0.000, 0.016), (-30.0, -16.0, 14.0)),
+            }),
+            (11, {
+                "Root":        _IDENTITY_POSE,
+                "Spine_Lower": ((-0.012, -0.048, 0.008), ( 7.0, -9.0,  5.0)),
+                "Spine_Upper": ((0.000, -0.008, 0.004), ( 9.0, -12.0,  6.0)),
+                "Head_Jaw":    ((0.000,  0.006, 0.000), (-7.0, -22.0, 16.0)),
+                "Weapon_R":    ((0.012, -0.006, 0.008), ( 9.0, -10.0, -14.0)),
+                "Shield_L":    ((-0.012, -0.006, 0.008), ( 9.0,  10.0,  14.0)),
+                "Wings_Tail":  ((0.000,  0.000, 0.008), (-16.0, 16.0, -14.0)),
+            }),
+            (17, {
+                "Root":        _IDENTITY_POSE,
+                "Spine_Lower": ((0.010, -0.036, 0.004), ( 4.0,  7.0, -3.5)),
+                "Spine_Upper": ((0.000, -0.004, 0.000), ( 5.0, 10.0, -5.0)),
+                "Head_Jaw":    ((0.000,  0.008, 0.000), (-8.0, 20.0, -14.0)),
+                "Weapon_R":    ((0.008,  0.000, 0.004), (-5.0,  7.0,  7.0)),
+                "Shield_L":    ((-0.008, 0.000, 0.004), (-5.0, -7.0, -7.0)),
+                "Wings_Tail":  ((0.000,  0.000, 0.006), (-10.0, -14.0, 12.0)),
+            }),
+            (28, z0),
+        ], False
+
     if piece_key == "pawn":
         # Snarling backward skitter/recoil + vigorous horned-head shake before re-crouching!
         return [
@@ -1010,6 +1387,40 @@ def _build_hit_track_poses(piece_key: str) -> tuple[list[tuple[int, dict]], bool
                 "Weapon_R":    ((0.000,  0.004,  0.000), (-4.0,  2.0,  2.0)),
                 "Shield_L":    ((0.000,  0.004,  0.000), (-4.0, -2.0, -2.0)),
                 "Wings_Tail":  ((0.000,  0.000,  0.002), ( 3.0,  4.0,  0.0)),
+            }),
+            (32, z0),
+        ], False
+
+    if piece_key == "unicorn":
+        # Proud Stallion Recoil: rearing head & spiraling horn tossed high, forelegs snapping guard!
+        return [
+            (1, z0),
+            (5, {
+                "Root":        _IDENTITY_POSE,
+                "Spine_Lower": ((0.022, -0.072, 0.024), (15.0, 12.0, -8.0)),
+                "Spine_Upper": ((0.000, -0.018, 0.010), (18.0, 14.0, -10.0)),
+                "Head_Jaw":    ((0.000, -0.010, 0.010), (24.0, -16.0, 12.0)),
+                "Weapon_R":    ((0.016, -0.018, 0.022), (24.0, -18.0, -24.0)),
+                "Shield_L":    ((-0.016, 0.014, 0.022), (-16.0, -18.0, -18.0)),
+                "Wings_Tail":  ((0.000,  0.006, 0.016), (-28.0, -18.0, 18.0)),
+            }),
+            (13, {
+                "Root":        _IDENTITY_POSE,
+                "Spine_Lower": ((-0.016, -0.048, 0.016), (10.0, -10.0,  6.0)),
+                "Spine_Upper": ((0.000,  -0.010, 0.006), (12.0, -12.0,  8.0)),
+                "Head_Jaw":    ((0.000,   0.004, 0.004), (12.0,  14.0, -10.0)),
+                "Weapon_R":    ((0.010,   0.010, 0.012), (-14.0, 14.0,  14.0)),
+                "Shield_L":    ((-0.010, -0.010, 0.012), (14.0,  14.0,  18.0)),
+                "Wings_Tail":  ((0.000,   0.004, 0.010), (-20.0, 14.0, -14.0)),
+            }),
+            (22, {
+                "Root":        _IDENTITY_POSE,
+                "Spine_Lower": ((0.006, -0.016, 0.008), (-4.0,  4.0, -2.0)),
+                "Spine_Upper": ((0.000,  0.004, 0.004), (-5.0,  4.0, -3.0)),
+                "Head_Jaw":    ((0.000,  0.006, 0.000), (-6.0, -4.0,  3.0)),
+                "Weapon_R":    ((0.004,  0.004, 0.004), (-8.0,  4.0,  6.0)),
+                "Shield_L":    ((-0.004, 0.004, 0.004), (-8.0, -4.0, -6.0)),
+                "Wings_Tail":  ((0.000,  0.000, 0.004), ( 6.0, -4.0,  4.0)),
             }),
             (32, z0),
         ], False

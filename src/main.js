@@ -30,6 +30,39 @@ export const DRAGON_STATS = {
   k: { maxHp: 100, atk: 50, def: 40, headHeight: 2.28, title: '聖堂の覇王古竜' }
 };
 
+const DEV_COLOR_STORAGE_KEY = 'draconic_sanctum_dev_colors_v1';
+
+export const MONSTER_COLOR_REGISTRY = [
+  { id: 'p:pawn',    type: 'p', variant: 'pawn',    label: '🐉 幼竜ドレイク (ポーン)',       defaultMat: { w: 'pw', b: 'pb' },         applyVariant: (app) => app.setPawnVariant('pawn', false) },
+  { id: 'p:cat',     type: 'p', variant: 'cat',     label: '🐈 聖域の守護猫 (ネコ)',         defaultMat: { w: 'pb', b: 'pb_cat' },     applyVariant: (app) => app.setPawnVariant('cat', false) },
+  { id: 'p:hyena',   type: 'p', variant: 'hyena',   label: '🐺 魔獣ハイエナ',                defaultMat: { w: 'pb', b: 'pb_hyena' },   applyVariant: (app) => app.setPawnVariant('hyena', false) },
+  { id: 'n:knight',  type: 'n', variant: 'knight',  label: '🦅 双翼ワイバーン (ナイト)',     defaultMat: { w: 'nw', b: 'nb' },         applyVariant: (app) => app.setKnightVariant('knight', false) },
+  { id: 'n:unicorn', type: 'n', variant: 'unicorn', label: '🦄 聖域のユニコーン',            defaultMat: { w: 'nb', b: 'nb_unicorn' }, applyVariant: (app) => app.setKnightVariant('unicorn', false) },
+  { id: 'r:rook',    type: 'r', variant: 'rook',    label: '🦕 重装鎧地竜 (ルーク)',         defaultMat: { w: 'rw', b: 'rb' } },
+  { id: 'b:bishop',  type: 'b', variant: 'bishop',  label: '🐍 双頭の秘術竜 (ビショップ)',   defaultMat: { w: 'bw', b: 'bb' } },
+  { id: 'q:queen',   type: 'q', variant: 'queen',   label: '👸 四翼の飛翔女帝竜 (クイーン)', defaultMat: { w: 'qw', b: 'qb' } },
+  { id: 'k:king',    type: 'k', variant: 'king',    label: '👑 大聖堂の覇王古竜 (キング)',   defaultMat: { w: 'kw', b: 'kb' } }
+];
+
+export const DEV_COLOR_PRESETS = [
+  { name: '深緑フォレスト',     color: '#1e6b42', emissive: '#2ee88a', base: 'light',    roughness: 0.76, metalness: 0.24 },
+  { name: '翡翠ジェイド',       color: '#68bf8e', emissive: '#2ee88a', base: 'light',    roughness: 0.76, metalness: 0.24 },
+  { name: 'セージモス',         color: '#8cb35a', emissive: '#8ce84b', base: 'light',    roughness: 0.76, metalness: 0.24 },
+  { name: '蒼翠エメラルド',     color: '#289c78', emissive: '#4dffb8', base: 'light',    roughness: 0.68, metalness: 0.30 },
+  { name: '蒼氷アイス',         color: '#5ab4eb', emissive: '#58d0ff', base: 'light',    roughness: 0.64, metalness: 0.42 },
+  { name: '深海サファイア',     color: '#224a94', emissive: '#3fa7ff', base: 'light',    roughness: 0.62, metalness: 0.48 },
+  { name: '聖堂バイオレット',   color: '#844eb8', emissive: '#d57bff', base: 'light',    roughness: 0.66, metalness: 0.36 },
+  { name: '淡紫アメジスト',     color: '#c29ce8', emissive: '#e0a8ff', base: 'light',    roughness: 0.68, metalness: 0.40 },
+  { name: '紅蓮クリムゾン',     color: '#ad2836', emissive: '#ff4d4d', base: 'light',    roughness: 0.66, metalness: 0.34 },
+  { name: '緋色ルビー',         color: '#d95763', emissive: '#ff7070', base: 'light',    roughness: 0.68, metalness: 0.28 },
+  { name: '黄金ゴールド',       color: '#e8bd48', emissive: '#ffcf48', base: 'light',    roughness: 0.40, metalness: 0.80 },
+  { name: '琥珀ブロンズ',       color: '#b87338', emissive: '#ff9e44', base: 'light',    roughness: 0.56, metalness: 0.58 },
+  { name: '白亜パール',         color: '#f2ede4', emissive: '#4fc3f7', base: 'light',    roughness: 0.78, metalness: 0.32 },
+  { name: '銀白シルバー',       color: '#d6dee8', emissive: '#00e5ff', base: 'light',    roughness: 0.54, metalness: 0.68 },
+  { name: '灰鉄スレート',       color: '#6b7585', emissive: '#70c4ff', base: 'light',    roughness: 0.74, metalness: 0.40 },
+  { name: '黒曜オブシディアン', color: '#2b2e36', emissive: '#ff6622', base: 'obsidian', roughness: 0.68, metalness: 0.50 }
+];
+
 function createHpBarSprite(maxHp, currentHp) {
   const canvas = document.createElement('canvas');
   canvas.width = 128;
@@ -293,6 +326,18 @@ class WizardsChessApp {
     this.pieceInstances = new Map();
     this.activeMixers = new Set();
     this.pedestalMode = 'no-base';
+    this.pawnVariant = 'pawn';
+    this.knightVariant = 'knight';
+    this.monsterCatalog = MONSTER_COLOR_REGISTRY.map((entry) => ({ ...entry }));
+    this.customMonsterMaterials = new Map();
+    this.pieceTextureSets = null;
+    this.devColorOverrides = this._loadDevColorOverrides();
+    this.devStudioState = {
+      open: false,
+      monsterId: 'n:unicorn',
+      army: 'b',
+      autoSwitchVariant: true
+    };
     this.combatRule = 'classic';
     this.damagePopups = [];
     this._kingSlain = null;
@@ -584,6 +629,119 @@ class WizardsChessApp {
     }
   }
 
+  _getPieceMeta(type) {
+    if (type === 'p' && this.pawnVariant === 'cat') {
+      return {
+        ...PIECE_INFO.p,
+        name: '聖域の守護猫 (Sanctuary Cat)',
+        shortName: '守護猫',
+        symbolW: '🐈',
+        symbolB: '🐈‍⬛',
+        lore: 'ポーン相当。古い聖堂の石柱より彫り出された聖域の守護猫。尖った耳と輝くルーンの瞳、鈴付き首輪を備え、俊敏な猫パンチと跳躍で前線を駆ける。'
+      };
+    }
+    if (type === 'p' && this.pawnVariant === 'hyena') {
+      return {
+        ...PIECE_INFO.p,
+        name: '魔獣ハイエナ (Sanctuary Hyena)',
+        shortName: '魔獣ハイエナ',
+        symbolW: '🐺',
+        symbolB: '🦴',
+        lore: 'ポーン相当。高く隆起した肩と逆立つ剛毛の鬣、骨をも砕く強靭な顎とルーン戦化粧を宿すファンタジー世界の魔獣ハイエナ。'
+      };
+    }
+    if (type === 'n' && this.knightVariant === 'unicorn') {
+      return {
+        ...PIECE_INFO.n,
+        name: '聖域のユニコーン (Sanctuary Unicorn)',
+        shortName: '聖域のユニコーン',
+        symbolW: '🦄',
+        symbolB: '🦄',
+        lore: 'ナイト相当。螺旋を描く聖なる一角と輝き揺れる鬣を持ち、戦列を飛び越えて一角突撃と蹄撃を放つファンタジー世界の一角獣。'
+      };
+    }
+    return PIECE_INFO[type];
+  }
+
+  _liveSwapPieceType(targetType) {
+    // Re-instantiate every piece of targetType while preserving current Tactics HP & yaw
+    for (const [sq, oldInst] of Array.from(this.pieceInstances.entries())) {
+      if (oldInst.type !== targetType) continue;
+      const savedHp = oldInst.hp;
+      const savedYaw = oldInst.root?.rotation?.y;
+      this._removePieceInstance(sq);
+      const newInst = this._createPieceInstance(targetType, oldInst.color, sq);
+      if (newInst) {
+        if (savedHp !== undefined && typeof newInst.updateHp === 'function') {
+          newInst.updateHp(savedHp);
+        }
+        if (Number.isFinite(savedYaw)) {
+          newInst.root.rotation.y = savedYaw;
+        }
+        this.pieceInstances.set(sq, newInst);
+      }
+    }
+    if (this.selectedSquare) {
+      const selInst = this.pieceInstances.get(this.selectedSquare);
+      if (selInst && selInst.type === targetType) {
+        this._updateInspector(selInst);
+      }
+    }
+    this.updateHUD();
+  }
+
+  setPawnVariant(variant, showToast = true) {
+    const nextVariant = variant === 'cat' ? 'cat' : (variant === 'hyena' ? 'hyena' : 'pawn');
+    const sel = document.getElementById('pawn-variant-select');
+    const btnDragon = document.getElementById('btn-pawn-dragon');
+    const btnCat = document.getElementById('btn-pawn-cat');
+    const btnHyena = document.getElementById('btn-pawn-hyena');
+    if (sel && sel.value !== nextVariant) sel.value = nextVariant;
+    if (btnDragon) btnDragon.classList.toggle('active', nextVariant === 'pawn');
+    if (btnCat) btnCat.classList.toggle('active', nextVariant === 'cat');
+    if (btnHyena) btnHyena.classList.toggle('active', nextVariant === 'hyena');
+
+    if (this.pawnVariant === nextVariant || this.isBusy) return;
+    this.pawnVariant = nextVariant;
+    this._liveSwapPieceType('p');
+
+    if (showToast) {
+      const toast = document.getElementById('status-toast');
+      if (toast) {
+        toast.textContent =
+          nextVariant === 'cat'
+            ? '🐈 ポーンの外見を「聖域の守護猫」に入れ替えました！'
+            : nextVariant === 'hyena'
+              ? '🐺 ポーンの外見を「魔獣ハイエナ」に入れ替えました！'
+              : '🐉 ポーンの外見を「幼竜ドレイク」に戻しました！';
+      }
+    }
+  }
+
+  setKnightVariant(variant, showToast = true) {
+    const nextVariant = variant === 'unicorn' ? 'unicorn' : 'knight';
+    const sel = document.getElementById('knight-variant-select');
+    const btnWyvern = document.getElementById('btn-knight-wyvern');
+    const btnUnicorn = document.getElementById('btn-knight-unicorn');
+    if (sel && sel.value !== nextVariant) sel.value = nextVariant;
+    if (btnWyvern) btnWyvern.classList.toggle('active', nextVariant === 'knight');
+    if (btnUnicorn) btnUnicorn.classList.toggle('active', nextVariant === 'unicorn');
+
+    if (this.knightVariant === nextVariant || this.isBusy) return;
+    this.knightVariant = nextVariant;
+    this._liveSwapPieceType('n');
+
+    if (showToast) {
+      const toast = document.getElementById('status-toast');
+      if (toast) {
+        toast.textContent =
+          nextVariant === 'unicorn'
+            ? '🦄 ナイトの外見を「聖域のユニコーン」に入れ替えました！'
+            : '🦅 ナイトの外見を「双翼ワイバーン」に戻しました！';
+      }
+    }
+  }
+
   setCombatRule(rule, showToast = true) {
     this.combatRule = rule;
     const isTactics = rule === 'tactics';
@@ -746,7 +904,7 @@ class WizardsChessApp {
         if (feed) {
           const div = document.createElement('div');
           div.className = 'combat-entry';
-          div.textContent = `🌋 聖域崩落！ ${inst.color === 'w' ? '白竜石' : '黒曜竜'}の${PIECE_INFO[inst.type]?.shortName || '石造竜'}が足場を失い奈落へ消滅！ (${sq.toUpperCase()})`;
+          div.textContent = `🌋 聖域崩落！ ${inst.color === 'w' ? '白竜石' : '黒曜竜'}の${this._getPieceMeta(inst.type)?.shortName || '石造竜'}が足場を失い奈落へ消滅！ (${sq.toUpperCase()})`;
           feed.prepend(div);
         }
       }
@@ -1030,6 +1188,26 @@ class WizardsChessApp {
         'Pawn_BlackStone', 0xffffff, 0.76, 0.44, 0.85, 0xff6622, 0.72,
         'vec3(0.075, 0.078, 0.086)' // Natural ash slate
       );
+      // バリアント専用（緑系コート）共通ヘルパー — 黒曜竜軍（黒側）ネコ・ハイエナ・ユニコーンに適用
+      const createGreenVariantMat = (name, color = 0x1e6b42, emissive = 0x2ee88a) => new THREE.MeshStandardMaterial({
+        name,
+        color,
+        map: wAlbedo,
+        normalMap: wNormal,
+        normalScale: new THREE.Vector2(1.45, 1.45),
+        roughnessMap: wRough,
+        roughness: 0.76,
+        metalnessMap: wMetal,
+        metalness: 0.24,
+        aoMap: wAO,
+        aoMapIntensity: 1.00,
+        emissiveMap: wEmissive,
+        emissive: new THREE.Color(emissive),
+        emissiveIntensity: 0.58
+      });
+      this.materials.pb_cat = createGreenVariantMat('Cat_BlackBrood_DeepGreen');
+      // ハイエナは深緑より薄く、ユニコーン（翡翠系）と明確に見分けがつく薄めのセージ・モスグリーン
+      this.materials.pb_hyena = createGreenVariantMat('Hyena_BlackBrood_SageGreen', 0x8cb35a, 0x8ce84b);
 
       // 2. Rook: 重装鎧地竜 (Heavy Iron-Granite & Deep Gunmetal Basalt)
       this.materials.rw = new THREE.MeshStandardMaterial({
@@ -1070,6 +1248,8 @@ class WizardsChessApp {
         emissive: new THREE.Color(0x00e5ff),
         emissiveIntensity: 0.66
       });
+      // 黒曜竜の眷属・ユニコーン専用（少し薄めの翡翠グリーンコート）
+      this.materials.nb_unicorn = createGreenVariantMat('Unicorn_BlackBrood_LightGreen', 0x68bf8e);
       this.materials.nb = createBlackPieceMat(
         'Knight_BlackStone', 0xf4f8fa, 0.58, 0.62, 0.80, 0xff7700, 0.88,
         'vec3(0.072, 0.082, 0.096)' // Storm-winged shadow silver
@@ -1125,6 +1305,7 @@ class WizardsChessApp {
         const eyeInnerDiff = eyeCfg?.innerDiff || 'vec3(0.02, 0.36, 0.90)';
         const eyeOuterGlow = eyeCfg?.outerGlow || 'vec3(0.00, 0.14, 0.85)';
         const eyeInnerGlow = eyeCfg?.innerGlow || 'vec3(0.04, 0.56, 1.35)';
+        const extraLift = eyeCfg?.extraLift || '';
         const cacheTag = eyeCfg?.tag || 'default';
 
         const eyeMaskGlsl = `
@@ -1136,7 +1317,7 @@ class WizardsChessApp {
         `;
 
         // Unique cache key ensures White King (Sapphire) & Black King (Crimson) NEVER reuse the same compiled WebGL shader!
-        mat.customProgramCacheKey = () => `king_belly_eye_${cacheTag}_${bellyWhiteVec}_${eyeOuterGlow}`;
+        mat.customProgramCacheKey = () => `king_belly_eye_${cacheTag}_${bellyWhiteVec}_${eyeOuterGlow}_${extraLift.length}`;
 
         mat.onBeforeCompile = (shader) => {
           shader.vertexShader = `
@@ -1164,6 +1345,7 @@ class WizardsChessApp {
               '#include <map_fragment>',
               `
               #include <map_fragment>
+              ${extraLift}
               // Great Dragon pear-shaped underbelly -> chest -> throat mask
               float yFactor = smoothstep(0.32, 0.48, vBellyPos.y) * (1.0 - smoothstep(1.66, 1.77, vBellyPos.y));
               float bellyHalfW = mix(0.155, 0.068, smoothstep(0.82, 1.72, vBellyPos.y));
@@ -1242,6 +1424,7 @@ class WizardsChessApp {
         emissive: new THREE.Color(0xffb733),
         emissiveIntensity: 0.72
       });
+      this._applyKingShader = applyKingBellyShader;
       applyKingBellyShader(this.materials.kw, 'vec3(0.86, 0.86, 0.88)', {
         tag: 'kw',
         outerDiff: 'vec3(0.00, 0.08, 0.42)',
@@ -1289,6 +1472,27 @@ class WizardsChessApp {
       });
 
       this.materials.tileDark = this.materials.tileLight;
+      this.pieceTextureSets = {
+        light: {
+          map: wAlbedo,
+          normalMap: wNormal,
+          roughnessMap: wRough,
+          metalnessMap: wMetal,
+          aoMap: wAO,
+          emissiveMap: wEmissive,
+          baseBaseColor: '#f4eee4'
+        },
+        obsidian: {
+          map: bAlbedo,
+          normalMap: bNormal,
+          roughnessMap: bRough,
+          metalnessMap: bMetal,
+          aoMap: bAO,
+          emissiveMap: bEmissive
+        }
+      };
+      this._rebuildCustomMonsterMaterials();
+      this._syncDevColorControls();
 
       updateProgress(45, '3D ゴシック大聖堂と古代ルーン岩場祭壇を召喚中...');
       try {
@@ -1339,8 +1543,11 @@ class WizardsChessApp {
       updateProgress(82, 'ドラゴンたちを呼び覚まし中...');
       const pieceMap = [
         ['p', './assets/models/pawn.glb'],
+        ['p_cat', './assets/models/cat.glb'],
+        ['p_hyena', './assets/models/hyena.glb'],
         ['r', './assets/models/rook.glb'],
         ['n', './assets/models/knight.glb'],
+        ['n_unicorn', './assets/models/unicorn.glb'],
         ['b', './assets/models/bishop.glb'],
         ['q', './assets/models/queen.glb'],
         ['k', './assets/models/king.glb']
@@ -1509,7 +1716,31 @@ class WizardsChessApp {
     return new THREE.Vector3((fileIndex - 3) * NODE_SPACING, 0.0, (r - 3) * NODE_SPACING);
   }
 
+  _getActiveVariantForType(type) {
+    if (type === 'p') return this.pawnVariant;
+    if (type === 'n') return this.knightVariant;
+    return type === 'r' ? 'rook' : type === 'b' ? 'bishop' : type === 'q' ? 'queen' : type === 'k' ? 'king' : type;
+  }
+
+  _getMonsterEntryForType(type) {
+    const activeVariant = this._getActiveVariantForType(type);
+    return (
+      this.monsterCatalog.find((e) => e.type === type && e.variant === activeVariant) ||
+      this.monsterCatalog.find((e) => e.type === type) ||
+      null
+    );
+  }
+
   _getPieceMaterial(type, color) {
+    const entry = this._getMonsterEntryForType(type);
+    if (entry) {
+      const customMat = this.customMonsterMaterials.get(`${entry.id}:${color}`);
+      if (customMat) return customMat;
+      const defaultKey = entry.defaultMat?.[color];
+      if (defaultKey && this.materials[defaultKey]) {
+        return this.materials[defaultKey];
+      }
+    }
     const key = `${type}${color}`;
     if (this.materials[key]) {
       return this.materials[key];
@@ -1518,7 +1749,15 @@ class WizardsChessApp {
   }
 
   _createPieceInstance(type, color, square) {
-    const proto = this.piecePrototypes[type];
+    let protoKey = type;
+    if (type === 'p' && this.pawnVariant === 'cat' && this.piecePrototypes.p_cat) {
+      protoKey = 'p_cat';
+    } else if (type === 'p' && this.pawnVariant === 'hyena' && this.piecePrototypes.p_hyena) {
+      protoKey = 'p_hyena';
+    } else if (type === 'n' && this.knightVariant === 'unicorn' && this.piecePrototypes.n_unicorn) {
+      protoKey = 'n_unicorn';
+    }
+    const proto = this.piecePrototypes[protoKey] || this.piecePrototypes[type];
     if (!proto) return null;
 
     const clonedScene = SkeletonUtils.clone(proto.scene);
@@ -1571,8 +1810,16 @@ class WizardsChessApp {
 
     // Draconic RPG Stats & Overhead HP Bar Sprite
     const stats = DRAGON_STATS[type] || { maxHp: 50, atk: 25, def: 10, headHeight: 1.5, title: '石造竜' };
+    const effectiveHeadHeight =
+      type === 'p' && this.pawnVariant === 'cat'
+        ? 1.16
+        : type === 'p' && this.pawnVariant === 'hyena'
+          ? 1.20
+          : type === 'n' && this.knightVariant === 'unicorn'
+            ? 1.62
+            : stats.headHeight;
     const hpBarSprite = createHpBarSprite(stats.maxHp, stats.maxHp);
-    const spriteY = stats.headHeight * scale + (hasBase ? 0.12 : scaledBodyMinY + 0.12);
+    const spriteY = effectiveHeadHeight * scale + (hasBase ? 0.12 : scaledBodyMinY + 0.12);
     hpBarSprite.position.set(0, spriteY, 0);
     hpBarSprite.visible = this.combatRule === 'tactics';
     clonedScene.add(hpBarSprite);
@@ -1594,7 +1841,7 @@ class WizardsChessApp {
       hp: stats.maxHp,
       atk: stats.atk,
       def: stats.def,
-      headHeight: stats.headHeight,
+      headHeight: effectiveHeadHeight,
       hpBarSprite,
       updateHp(newHp) {
         this.hp = Math.max(0, Math.min(this.maxHp, newHp));
@@ -1891,7 +2138,7 @@ class WizardsChessApp {
     const pillEl = document.getElementById('inspector-anim-pill');
 
     if (!inst) return;
-    const meta = PIECE_INFO[inst.type];
+    const meta = this._getPieceMeta(inst.type);
     const faction = inst.color === 'w' ? '白竜石' : '黒曜竜';
     if (titleEl) titleEl.textContent = `${faction} • ${meta.name}`;
     if (loreEl) loreEl.textContent = meta.lore;
@@ -2332,7 +2579,7 @@ class WizardsChessApp {
 
     const actorFaction = attackerColor === 'w' ? '白竜石の聖堂群' : '黒曜竜の眷属';
     const kingFaction = enemyColor === 'w' ? '白竜石の聖堂群' : '黒曜竜の眷属';
-    const pieceTitle = PIECE_INFO[attackerInst.type]?.shortName || '石造竜';
+    const pieceTitle = this._getPieceMeta(attackerInst.type)?.shortName || '石造竜';
 
     const toast = document.getElementById('status-toast');
     if (toast) {
@@ -2467,7 +2714,7 @@ class WizardsChessApp {
 
     const actorFaction = attackerInst.color === 'w' ? '白竜石' : '黒曜竜';
     const kingFaction = victimKing.color === 'w' ? '白竜石' : '黒曜竜';
-    const pieceTitle = PIECE_INFO[attackerInst.type]?.shortName || '石造竜';
+    const pieceTitle = this._getPieceMeta(attackerInst.type)?.shortName || '石造竜';
 
     let msg = `👑 王手竜炎！ ${actorFaction}の${pieceTitle}(攻${attackerInst.atk})が覇王古竜(防${victimKing.def})に ${damageToKing} ダメージ！ (キング残HP: ${victimKing.hp}/${victimKing.maxHp})`;
     if (victimKing.hp <= 0) {
@@ -2549,11 +2796,11 @@ class WizardsChessApp {
     if (!feed) return;
 
     const actorFaction = moveObj.color === 'w' ? '白竜石' : '黒曜竜';
-    const pieceTitle = PIECE_INFO[moveObj.piece]?.shortName || '石造竜';
+    const pieceTitle = this._getPieceMeta(moveObj.piece)?.shortName || '石造竜';
     let msg = '';
 
     if (outcome && outcome.isCombat) {
-      const victimTitle = PIECE_INFO[outcome.victim]?.shortName || '石造竜';
+      const victimTitle = this._getPieceMeta(outcome.victim)?.shortName || '石造竜';
       const atk = outcome.attackerAtk ?? '—';
       const def = outcome.defenderDef ?? '—';
       if (outcome.damage <= 0) {
@@ -2575,7 +2822,7 @@ class WizardsChessApp {
         }
       }
     } else if (moveObj.captured) {
-      const victimTitle = PIECE_INFO[moveObj.captured]?.shortName || '石造竜';
+      const victimTitle = this._getPieceMeta(moveObj.captured)?.shortName || '石造竜';
       msg = `🔥 ${actorFaction}の${pieceTitle}が ${moveObj.to.toUpperCase()} の${victimTitle}を竜炎と牙で粉砕！ (${moveObj.san})`;
     } else if (moveObj.san && moveObj.san.includes('+')) {
       msg = `⚡ ${actorFaction}の${pieceTitle}が ${moveObj.to.toUpperCase()} へ飛来 — 覇王古竜に王手咆哮！`;
@@ -2627,12 +2874,13 @@ class WizardsChessApp {
 
     for (const m of history) {
       if (m.captured) {
+        const capMeta = this._getPieceMeta(m.captured);
         if (m.color === 'w') {
-          capturedByW.push(PIECE_INFO[m.captured].symbolB);
-          matW += PIECE_INFO[m.captured].value;
+          capturedByW.push(capMeta.symbolB);
+          matW += capMeta.value;
         } else {
-          capturedByB.push(PIECE_INFO[m.captured].symbolW);
-          matB += PIECE_INFO[m.captured].value;
+          capturedByB.push(capMeta.symbolW);
+          matB += capMeta.value;
         }
       }
     }
@@ -2706,8 +2954,8 @@ class WizardsChessApp {
 
     const lower = text.toLowerCase();
     const pieceAliases = {
-      pawn: 'p', drake: 'p', 'ドレイク': 'p', '幼竜': 'p', 'ポーン': 'p', '歩兵': 'p',
-      knight: 'n', wyvern: 'n', 'ワイバーン': 'n', '飛竜': 'n', 'ナイト': 'n', '騎士': 'n',
+      pawn: 'p', drake: 'p', cat: 'p', hyena: 'p', 'ドレイク': 'p', '幼竜': 'p', 'ポーン': 'p', '歩兵': 'p', '守護猫': 'p', 'ネコ': 'p', '猫': 'p', 'ねこ': 'p', '魔獣ハイエナ': 'p', 'ハイエナ': 'p', 'はいえな': 'p',
+      knight: 'n', wyvern: 'n', unicorn: 'n', 'ワイバーン': 'n', '飛竜': 'n', 'ユニコーン': 'n', '一角獣': 'n', 'ナイト': 'n', '騎士': 'n',
       bishop: 'b', hydra: 'b', '双頭竜': 'b', 'ヒドラ': 'b', '秘術竜': 'b', 'ビショップ': 'b', '司教': 'b',
       rook: 'r', behemoth: 'r', '地竜': 'r', '鎧竜': 'r', 'ルーク': 'r', '城兵': 'r',
       queen: 'q', empress: 'q', '女帝竜': 'q', '四翼竜': 'q', 'クイーン': 'q', '女王': 'q',
@@ -2847,6 +3095,7 @@ class WizardsChessApp {
       mobileRightBtn?.classList.remove('active');
 
       if (willOpen) {
+        this._syncAiVsAiButtons?.();
         supportMenu.classList.remove('hidden');
         mobileSupportBtn?.classList.add('active');
         drawerBackdrop?.classList.remove('hidden');
@@ -2857,6 +3106,11 @@ class WizardsChessApp {
       }
     };
 
+    this._openRightMobileDrawer = () => {
+      if (isMobileView() && !rightPanel?.classList.contains('mobile-open')) {
+        toggleMobileDrawer('right');
+      }
+    };
     mobileLeftBtn?.addEventListener('click', () => toggleMobileDrawer('left'));
     mobileSupportBtn?.addEventListener('click', toggleMobileSupport);
     mobileRightBtn?.addEventListener('click', () => toggleMobileDrawer('right'));
@@ -2971,7 +3225,30 @@ class WizardsChessApp {
       this.setCombatRule('classic');
     });
 
-    const applyGameMode = (modeVal) => {
+    const syncAiVsAiButtons = () => {
+      const isAva = this.gameMode === 'ava';
+      const mobBtn = document.getElementById('btn-mobile-ai-vs-ai');
+      const mobTitle = document.getElementById('mobile-support-ava-title');
+      const mobDesc = document.getElementById('mobile-support-ava-desc');
+      const pcBtn = document.getElementById('btn-ai-vs-ai');
+
+      if (mobBtn) {
+        mobBtn.classList.toggle('active', isAva);
+      }
+      if (mobTitle) {
+        mobTitle.textContent = isAva ? '🤖 AI vs AI 進行中' : '🤖 AI vs AI 対戦';
+      }
+      if (mobDesc) {
+        mobDesc.textContent = isAva ? 'タップで通常対戦 (PvE) に戻す' : '石造竜群のAI自動対局 (観戦)';
+      }
+      if (pcBtn) {
+        pcBtn.classList.toggle('active', isAva);
+        pcBtn.textContent = isAva ? '🤖 AI vs AI 停止 (PvEに戻す)' : '🤖 AI vs AI 自動対局';
+      }
+    };
+    this._syncAiVsAiButtons = syncAiVsAiButtons;
+
+    const applyGameMode = (modeVal, showToast = true) => {
       this.gameMode = modeVal;
       const topSel = document.getElementById('game-mode-select');
       const mobSel = document.getElementById('mobile-game-mode-select');
@@ -2990,6 +3267,22 @@ class WizardsChessApp {
         if (wRole) wRole.textContent = 'Alabaster Brood • AI';
         if (bRole) bRole.textContent = 'Obsidian Brood • AI';
       }
+
+      syncAiVsAiButtons();
+
+      if (showToast) {
+        const toast = document.getElementById('status-toast');
+        if (toast) {
+          if (this.gameMode === 'ava') {
+            toast.textContent = '🤖 石造竜群AI激突 (AI vs AI) モードを開始しました！';
+          } else if (this.gameMode === 'pvp') {
+            toast.textContent = '👥 双竜契約対戦 (PvP) モードに切り替えました！';
+          } else {
+            toast.textContent = '⚔️ 対古竜導師AI (PvE) モードに切り替えました！';
+          }
+        }
+      }
+
       this._maybeTriggerAITurn();
     };
 
@@ -2999,6 +3292,19 @@ class WizardsChessApp {
     document.getElementById('mobile-game-mode-select')?.addEventListener('change', (e) => {
       applyGameMode(e.target.value);
     });
+
+    document.getElementById('btn-mobile-ai-vs-ai')?.addEventListener('click', () => {
+      closeMobileDrawers();
+      const nextMode = this.gameMode === 'ava' ? 'pva' : 'ava';
+      applyGameMode(nextMode);
+    });
+
+    document.getElementById('btn-ai-vs-ai')?.addEventListener('click', () => {
+      const nextMode = this.gameMode === 'ava' ? 'pva' : 'ava';
+      applyGameMode(nextMode);
+    });
+
+    syncAiVsAiButtons();
 
     const applyAiDepth = (val) => {
       const depth = parseInt(val, 10) || 2;
@@ -3034,6 +3340,36 @@ class WizardsChessApp {
     document.getElementById('btn-pedestal-none')?.addEventListener('click', () => {
       this.setPedestalMode('no-base');
     });
+
+    document.getElementById('pawn-variant-select')?.addEventListener('change', (e) => {
+      this.setPawnVariant(e.target.value);
+    });
+
+    document.getElementById('btn-pawn-dragon')?.addEventListener('click', () => {
+      this.setPawnVariant('pawn');
+    });
+
+    document.getElementById('btn-pawn-cat')?.addEventListener('click', () => {
+      this.setPawnVariant('cat');
+    });
+
+    document.getElementById('btn-pawn-hyena')?.addEventListener('click', () => {
+      this.setPawnVariant('hyena');
+    });
+
+    document.getElementById('knight-variant-select')?.addEventListener('change', (e) => {
+      this.setKnightVariant(e.target.value);
+    });
+
+    document.getElementById('btn-knight-wyvern')?.addEventListener('click', () => {
+      this.setKnightVariant('knight');
+    });
+
+    document.getElementById('btn-knight-unicorn')?.addEventListener('click', () => {
+      this.setKnightVariant('unicorn');
+    });
+
+    this._bindDevColorStudio();
 
     const bgmBtn = document.getElementById('btn-bgm-toggle');
     bgmBtn?.addEventListener('click', () => {
@@ -3157,7 +3493,7 @@ class WizardsChessApp {
         this._updateBoardHighlights();
         const toast = document.getElementById('status-toast');
         if (toast) {
-          toast.textContent = `🔮 聖堂の神託: ${PIECE_INFO[best.piece].shortName}を ${best.from.toUpperCase()} から ${best.to.toUpperCase()} へ (${best.san})`;
+          toast.textContent = `🔮 聖堂の神託: ${this._getPieceMeta(best.piece).shortName}を ${best.from.toUpperCase()} から ${best.to.toUpperCase()} へ (${best.san})`;
         }
       }
     });
@@ -3260,6 +3596,430 @@ class WizardsChessApp {
           this.executeMove(move);
         }
       });
+    });
+  }
+
+  _loadDevColorOverrides() {
+    try {
+      const raw = window.localStorage?.getItem(DEV_COLOR_STORAGE_KEY);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  _saveDevColorOverrides() {
+    try {
+      const keys = Object.keys(this.devColorOverrides);
+      if (keys.length === 0) {
+        window.localStorage?.removeItem(DEV_COLOR_STORAGE_KEY);
+      } else {
+        window.localStorage?.setItem(DEV_COLOR_STORAGE_KEY, JSON.stringify(this.devColorOverrides));
+      }
+    } catch {
+      // Ignore storage quota / restricted iframe contexts
+    }
+  }
+
+  _normalizeHex(hex, fallback = '#1e6b42') {
+    if (typeof hex !== 'string') return fallback;
+    const clean = hex.trim();
+    return /^#[0-9a-fA-F]{6}$/.test(clean) ? clean.toLowerCase() : fallback;
+  }
+
+  _getDefaultSpecForEntry(entry, army) {
+    const matKey = entry?.defaultMat?.[army];
+    const mat = matKey ? this.materials[matKey] : null;
+    if (!mat) {
+      return army === 'b'
+        ? { color: '#2b2e36', emissive: '#ff6622', base: 'obsidian', roughness: 0.72, metalness: 0.48 }
+        : { color: '#f4eee4', emissive: '#4fc3f7', base: 'light', roughness: 0.78, metalness: 0.36 };
+    }
+    const isObsidian = Boolean(this.pieceTextureSets && mat.map === this.pieceTextureSets.obsidian.map);
+    return {
+      color: '#' + mat.color.getHexString(),
+      emissive: '#' + mat.emissive.getHexString(),
+      base: isObsidian ? 'obsidian' : 'light',
+      roughness: Number((mat.roughness ?? 0.76).toFixed(2)),
+      metalness: Number((mat.metalness ?? 0.24).toFixed(2))
+    };
+  }
+
+  getEffectiveMonsterColorSpec(monsterId, army) {
+    const key = `${monsterId}:${army}`;
+    if (this.devColorOverrides[key]) {
+      return { ...this.devColorOverrides[key] };
+    }
+    const entry = this.monsterCatalog.find((e) => e.id === monsterId);
+    return this._getDefaultSpecForEntry(entry, army);
+  }
+
+  _createCustomMonsterMaterial(monsterId, army, spec) {
+    if (!this.pieceTextureSets) return null;
+    const isObsidian = spec.base === 'obsidian';
+    const tex = isObsidian ? this.pieceTextureSets.obsidian : this.pieceTextureSets.light;
+    const colorHex = this._normalizeHex(spec.color, '#1e6b42');
+    const emissiveHex = this._normalizeHex(spec.emissive, '#2ee88a');
+    const roughness = Math.min(0.95, Math.max(0.20, Number(spec.roughness) || 0.76));
+    const metalness = Math.min(0.90, Math.max(0.00, Number(spec.metalness) || 0.24));
+
+    const mat = new THREE.MeshStandardMaterial({
+      name: `DevCustom_${monsterId.replace(':', '_')}_${army}`,
+      color: isObsidian ? 0xf6f6fa : new THREE.Color(colorHex),
+      map: tex.map,
+      normalMap: tex.normalMap,
+      normalScale: new THREE.Vector2(isObsidian ? 1.55 : 1.45, isObsidian ? 1.55 : 1.45),
+      roughnessMap: tex.roughnessMap,
+      roughness,
+      metalnessMap: tex.metalnessMap,
+      metalness,
+      aoMap: tex.aoMap,
+      aoMapIntensity: isObsidian ? 0.85 : 1.02,
+      emissiveMap: tex.emissiveMap,
+      emissive: new THREE.Color(emissiveHex),
+      emissiveIntensity: isObsidian ? 0.78 : 0.58
+    });
+
+    let extraLift = '';
+    if (isObsidian) {
+      const c = new THREE.Color(colorHex);
+      const liftR = (0.045 + c.r * 0.14).toFixed(3);
+      const liftG = (0.045 + c.g * 0.14).toFixed(3);
+      const liftB = (0.045 + c.b * 0.14).toFixed(3);
+      mat.color.setRGB(0.65 + c.r * 0.35, 0.65 + c.g * 0.35, 0.65 + c.b * 0.35);
+      extraLift = `diffuseColor.rgb = diffuseColor.rgb * 1.48 + vec3(${liftR}, ${liftG}, ${liftB});`;
+      if (monsterId !== 'k:king') {
+        mat.onBeforeCompile = (shader) => {
+          shader.fragmentShader = shader.fragmentShader.replace(
+            '#include <map_fragment>',
+            `
+            #include <map_fragment>
+            ${extraLift}
+            `
+          );
+        };
+      }
+    }
+    if (monsterId === 'k:king' && this._applyKingShader) {
+      const isBlackArmy = army === 'b';
+      this._applyKingShader(
+        mat,
+        isBlackArmy ? 'vec3(0.72, 0.73, 0.76)' : 'vec3(0.86, 0.86, 0.88)',
+        isBlackArmy
+          ? { tag: 'kb_custom', outerDiff: 'vec3(0.45, 0.01, 0.02)', innerDiff: 'vec3(0.88, 0.08, 0.02)', outerGlow: 'vec3(0.88, 0.01, 0.02)', innerGlow: 'vec3(1.40, 0.18, 0.02)', extraLift }
+          : { tag: 'kw_custom', outerDiff: 'vec3(0.00, 0.08, 0.42)', innerDiff: 'vec3(0.02, 0.36, 0.90)', outerGlow: 'vec3(0.00, 0.14, 0.85)', innerGlow: 'vec3(0.04, 0.56, 1.35)', extraLift }
+      );
+    }
+    return mat;
+  }
+
+  _rebuildCustomMonsterMaterials() {
+    for (const mat of this.customMonsterMaterials.values()) {
+      mat.dispose?.();
+    }
+    this.customMonsterMaterials.clear();
+    if (!this.pieceTextureSets) return;
+    for (const [key, spec] of Object.entries(this.devColorOverrides)) {
+      const idx = key.lastIndexOf(':');
+      if (idx <= 0) continue;
+      const monsterId = key.slice(0, idx);
+      const army = key.slice(idx + 1);
+      const mat = this._createCustomMonsterMaterial(monsterId, army, spec);
+      if (mat) this.customMonsterMaterials.set(key, mat);
+    }
+  }
+
+  _refreshBoardMaterialsForMonster(monsterId, army = null) {
+    for (const inst of this.pieceInstances.values()) {
+      if (army && inst.color !== army) continue;
+      const activeEntry = this._getMonsterEntryForType(inst.type);
+      if (!activeEntry || activeEntry.id !== monsterId) continue;
+      const nextMat = this._getPieceMaterial(inst.type, inst.color);
+      inst.root?.traverse((child) => {
+        if ((child.isMesh || child.isSkinnedMesh) && child.material) {
+          child.material = nextMat;
+        }
+      });
+    }
+  }
+
+  /**
+   * Registers an existing or newly added monster variant in the Developer Color Studio.
+   */
+  registerMonsterColorTarget(entry) {
+    if (!entry || !entry.id || !entry.type) return;
+    const idx = this.monsterCatalog.findIndex((e) => e.id === entry.id);
+    if (idx >= 0) {
+      this.monsterCatalog[idx] = { ...this.monsterCatalog[idx], ...entry };
+    } else {
+      this.monsterCatalog.push({ ...entry });
+    }
+    this._renderDevMonsterSelect();
+    this._syncDevColorControls();
+  }
+
+  getMonsterColorCatalog() {
+    return this.monsterCatalog.map((e) => ({ id: e.id, type: e.type, variant: e.variant, label: e.label }));
+  }
+
+  setMonsterColorOverride(monsterId, army, partialSpec) {
+    const key = `${monsterId}:${army}`;
+    const baseSpec = this.getEffectiveMonsterColorSpec(monsterId, army);
+    const nextSpec = {
+      ...baseSpec,
+      ...partialSpec,
+      color: this._normalizeHex(partialSpec.color ?? baseSpec.color, baseSpec.color),
+      emissive: this._normalizeHex(partialSpec.emissive ?? baseSpec.emissive, baseSpec.emissive)
+    };
+    this.devColorOverrides[key] = nextSpec;
+    this._saveDevColorOverrides();
+
+    const oldMat = this.customMonsterMaterials.get(key);
+    oldMat?.dispose?.();
+    const newMat = this._createCustomMonsterMaterial(monsterId, army, nextSpec);
+    if (newMat) {
+      this.customMonsterMaterials.set(key, newMat);
+    }
+    this._refreshBoardMaterialsForMonster(monsterId, army);
+    this._syncDevColorControls();
+    return nextSpec;
+  }
+
+  resetMonsterColorOverride(monsterId, army) {
+    const key = `${monsterId}:${army}`;
+    delete this.devColorOverrides[key];
+    this._saveDevColorOverrides();
+    const oldMat = this.customMonsterMaterials.get(key);
+    oldMat?.dispose?.();
+    this.customMonsterMaterials.delete(key);
+    this._refreshBoardMaterialsForMonster(monsterId, army);
+    this._syncDevColorControls();
+  }
+
+  resetAllMonsterColors() {
+    this.devColorOverrides = {};
+    this._saveDevColorOverrides();
+    this._rebuildCustomMonsterMaterials();
+    for (const entry of this.monsterCatalog) {
+      this._refreshBoardMaterialsForMonster(entry.id, 'w');
+      this._refreshBoardMaterialsForMonster(entry.id, 'b');
+    }
+    this._syncDevColorControls();
+  }
+
+  swapMonsterArmyColors(monsterId) {
+    const whiteSpec = this.getEffectiveMonsterColorSpec(monsterId, 'w');
+    const blackSpec = this.getEffectiveMonsterColorSpec(monsterId, 'b');
+    this.setMonsterColorOverride(monsterId, 'w', blackSpec);
+    this.setMonsterColorOverride(monsterId, 'b', whiteSpec);
+  }
+
+  exportMonsterColorConfig() {
+    const result = {};
+    for (const entry of this.monsterCatalog) {
+      result[entry.id] = {
+        w: this.getEffectiveMonsterColorSpec(entry.id, 'w'),
+        b: this.getEffectiveMonsterColorSpec(entry.id, 'b')
+      };
+    }
+    return result;
+  }
+
+  toggleDevColorStudio(forceOpen = null) {
+    const nextOpen = forceOpen === null ? !this.devStudioState.open : Boolean(forceOpen);
+    this.devStudioState.open = nextOpen;
+    const body = document.getElementById('dev-color-body');
+    const collapseBtn = document.getElementById('btn-dev-color-toggle');
+    const topBtn = document.getElementById('btn-dev-tools');
+    if (body) body.classList.toggle('hidden', !nextOpen);
+    if (collapseBtn) {
+      collapseBtn.setAttribute('aria-expanded', String(nextOpen));
+      collapseBtn.textContent = nextOpen ? '閉じる ▴' : '開く ▾';
+      collapseBtn.classList.toggle('active', nextOpen);
+    }
+    if (topBtn) topBtn.classList.toggle('active', nextOpen);
+    if (nextOpen) {
+      this._syncDevColorControls();
+      this._openRightMobileDrawer?.();
+      document.getElementById('dev-color-section')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }
+
+  _renderDevMonsterSelect() {
+    const sel = document.getElementById('dev-monster-select');
+    if (!sel) return;
+    sel.innerHTML = '';
+    for (const entry of this.monsterCatalog) {
+      const opt = document.createElement('option');
+      opt.value = entry.id;
+      opt.textContent = entry.label;
+      sel.appendChild(opt);
+    }
+    if (!this.monsterCatalog.some((e) => e.id === this.devStudioState.monsterId) && this.monsterCatalog[0]) {
+      this.devStudioState.monsterId = this.monsterCatalog[0].id;
+    }
+    sel.value = this.devStudioState.monsterId;
+  }
+
+  _renderDevSwatches() {
+    const container = document.getElementById('dev-color-swatches');
+    if (!container || container.childElementCount > 0) return;
+    for (const preset of DEV_COLOR_PRESETS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'dev-swatch-btn';
+      btn.dataset.color = preset.color.toLowerCase();
+      btn.title = `${preset.name} (${preset.color})`;
+      btn.style.background = `linear-gradient(135deg, ${preset.color} 72%, ${preset.emissive} 100%)`;
+      btn.addEventListener('click', () => {
+        const entry = this.monsterCatalog.find((e) => e.id === this.devStudioState.monsterId);
+        if (this.devStudioState.autoSwitchVariant && entry?.applyVariant) {
+          entry.applyVariant(this);
+        }
+        this.setMonsterColorOverride(this.devStudioState.monsterId, this.devStudioState.army, {
+          color: preset.color,
+          emissive: preset.emissive,
+          base: preset.base,
+          roughness: preset.roughness,
+          metalness: preset.metalness
+        });
+      });
+      container.appendChild(btn);
+    }
+  }
+
+  _syncDevColorControls() {
+    const spec = this.getEffectiveMonsterColorSpec(this.devStudioState.monsterId, this.devStudioState.army);
+    const sel = document.getElementById('dev-monster-select');
+    if (sel && sel.value !== this.devStudioState.monsterId) {
+      sel.value = this.devStudioState.monsterId;
+    }
+    document.getElementById('btn-dev-army-black')?.classList.toggle('active', this.devStudioState.army === 'b');
+    document.getElementById('btn-dev-army-white')?.classList.toggle('active', this.devStudioState.army === 'w');
+    document.getElementById('btn-dev-base-light')?.classList.toggle('active', spec.base !== 'obsidian');
+    document.getElementById('btn-dev-base-obsidian')?.classList.toggle('active', spec.base === 'obsidian');
+
+    const cPicker = document.getElementById('dev-color-picker');
+    const cHex = document.getElementById('dev-color-hex');
+    const ePicker = document.getElementById('dev-emissive-picker');
+    const eHex = document.getElementById('dev-emissive-hex');
+    const rRange = document.getElementById('dev-roughness-range');
+    const rVal = document.getElementById('dev-roughness-val');
+    const mRange = document.getElementById('dev-metalness-range');
+    const mVal = document.getElementById('dev-metalness-val');
+
+    if (cPicker) cPicker.value = spec.color;
+    if (cHex) cHex.textContent = spec.color.toUpperCase();
+    if (ePicker) ePicker.value = spec.emissive;
+    if (eHex) eHex.textContent = spec.emissive.toUpperCase();
+    if (rRange) rRange.value = String(spec.roughness);
+    if (rVal) rVal.textContent = Number(spec.roughness).toFixed(2);
+    if (mRange) mRange.value = String(spec.metalness);
+    if (mVal) mVal.textContent = Number(spec.metalness).toFixed(2);
+
+    document.querySelectorAll('#dev-color-swatches .dev-swatch-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.color === spec.color.toLowerCase());
+    });
+  }
+
+  _bindDevColorStudio() {
+    this._renderDevMonsterSelect();
+    this._renderDevSwatches();
+    this._syncDevColorControls();
+
+    document.getElementById('btn-dev-tools')?.addEventListener('click', () => {
+      this.toggleDevColorStudio();
+    });
+    document.getElementById('btn-dev-color-toggle')?.addEventListener('click', () => {
+      this.toggleDevColorStudio();
+    });
+
+    document.getElementById('dev-monster-select')?.addEventListener('change', (e) => {
+      this.devStudioState.monsterId = e.target.value;
+      const entry = this.monsterCatalog.find((item) => item.id === this.devStudioState.monsterId);
+      if (this.devStudioState.autoSwitchVariant && entry?.applyVariant) {
+        entry.applyVariant(this);
+      }
+      this._syncDevColorControls();
+    });
+
+    document.getElementById('chk-dev-auto-variant')?.addEventListener('change', (e) => {
+      this.devStudioState.autoSwitchVariant = Boolean(e.target.checked);
+    });
+
+    document.getElementById('btn-dev-army-black')?.addEventListener('click', () => {
+      this.devStudioState.army = 'b';
+      this._syncDevColorControls();
+    });
+    document.getElementById('btn-dev-army-white')?.addEventListener('click', () => {
+      this.devStudioState.army = 'w';
+      this._syncDevColorControls();
+    });
+
+    document.getElementById('btn-dev-base-light')?.addEventListener('click', () => {
+      this.setMonsterColorOverride(this.devStudioState.monsterId, this.devStudioState.army, { base: 'light' });
+    });
+    document.getElementById('btn-dev-base-obsidian')?.addEventListener('click', () => {
+      this.setMonsterColorOverride(this.devStudioState.monsterId, this.devStudioState.army, { base: 'obsidian' });
+    });
+
+    const applyCustomField = (field, val) => {
+      const entry = this.monsterCatalog.find((e) => e.id === this.devStudioState.monsterId);
+      if (this.devStudioState.autoSwitchVariant && entry?.applyVariant) {
+        entry.applyVariant(this);
+      }
+      this.setMonsterColorOverride(this.devStudioState.monsterId, this.devStudioState.army, { [field]: val });
+    };
+
+    document.getElementById('dev-color-picker')?.addEventListener('input', (e) => applyCustomField('color', e.target.value));
+    document.getElementById('dev-emissive-picker')?.addEventListener('input', (e) => applyCustomField('emissive', e.target.value));
+    document.getElementById('dev-roughness-range')?.addEventListener('input', (e) => applyCustomField('roughness', parseFloat(e.target.value)));
+    document.getElementById('dev-metalness-range')?.addEventListener('input', (e) => applyCustomField('metalness', parseFloat(e.target.value)));
+
+    document.getElementById('btn-dev-swap-armies')?.addEventListener('click', () => {
+      this.swapMonsterArmyColors(this.devStudioState.monsterId);
+      const toast = document.getElementById('status-toast');
+      if (toast) toast.textContent = `⇄ ${this.devStudioState.monsterId} の黒軍・白軍カラーを入れ替えました`;
+    });
+
+    document.getElementById('btn-dev-reset-one')?.addEventListener('click', () => {
+      this.resetMonsterColorOverride(this.devStudioState.monsterId, this.devStudioState.army);
+      const toast = document.getElementById('status-toast');
+      if (toast) toast.textContent = `↺ ${this.devStudioState.monsterId} (${this.devStudioState.army}) をデフォルト色へ戻しました`;
+    });
+
+    document.getElementById('btn-dev-reset-all')?.addEventListener('click', () => {
+      this.resetAllMonsterColors();
+      const preview = document.getElementById('dev-export-preview');
+      if (preview) preview.classList.add('hidden');
+      const toast = document.getElementById('status-toast');
+      if (toast) toast.textContent = '🧹 すべてのモンスター配色設定をデフォルトに戻しました';
+    });
+
+    document.getElementById('btn-dev-export')?.addEventListener('click', async () => {
+      const snapshot = {
+        activeMonster: this.devStudioState.monsterId,
+        activeConfig: {
+          w: this.getEffectiveMonsterColorSpec(this.devStudioState.monsterId, 'w'),
+          b: this.getEffectiveMonsterColorSpec(this.devStudioState.monsterId, 'b')
+        },
+        allOverrides: this.devColorOverrides
+      };
+      const text = JSON.stringify(snapshot, null, 2);
+      const preview = document.getElementById('dev-export-preview');
+      if (preview) {
+        preview.textContent = text;
+        preview.classList.remove('hidden');
+      }
+      try {
+        await navigator.clipboard?.writeText(text);
+      } catch {
+        // Ignore clipboard denial in headless / local file contexts
+      }
+      const toast = document.getElementById('status-toast');
+      if (toast) toast.textContent = '📋 現在の配色パターン設定を出力・コピーしました';
     });
   }
 

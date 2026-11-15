@@ -4,7 +4,7 @@
 export const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
 export const RANKS = [1, 2, 3, 4, 5, 6, 7];
 
-export const INITIAL_FEN = 'rnbkbnr/1ppppp1/p5p/7/P5P/1PPPPP1/RNBKBNR w - - 0 1';
+export const INITIAL_FEN = 'rnbkbnr/ppppppp/7/7/7/PPPPPPP/RNBKBNR w - - 0 1';
 
 export class SanctumChess7 {
   constructor(fen = INITIAL_FEN) {
