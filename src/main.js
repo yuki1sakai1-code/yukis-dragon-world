@@ -3241,14 +3241,14 @@ class WizardsChessApp {
         mobBtn.classList.toggle('active', isAva);
       }
       if (mobTitle) {
-        mobTitle.textContent = isAva ? '🤖 AI vs AI 進行中' : '🤖 AI vs AI 対戦';
+        mobTitle.textContent = isAva ? 'AI vs AI 進行中' : 'AI vs AI 対戦';
       }
       if (mobDesc) {
         mobDesc.textContent = isAva ? 'タップで通常対戦 (PvE) に戻す' : '石造竜群のAI自動対局 (観戦)';
       }
       if (pcBtn) {
         pcBtn.classList.toggle('active', isAva);
-        pcBtn.textContent = isAva ? '🤖 AI vs AI 停止 (PvEに戻す)' : '🤖 AI vs AI 自動対局';
+        pcBtn.textContent = isAva ? 'AI vs AI 停止 (PvEに戻す)' : 'AI vs AI 自動対局';
       }
     };
     this._syncAiVsAiButtons = syncAiVsAiButtons;
@@ -3282,7 +3282,7 @@ class WizardsChessApp {
         const toast = document.getElementById('status-toast');
         if (toast) {
           if (this.gameMode === 'ava') {
-            toast.textContent = '🤖 石造竜群AI激突 (AI vs AI) モードを開始しました！';
+            toast.textContent = '石造竜群AI激突 (AI vs AI) モードを開始しました！';
           } else if (this.gameMode === 'pvp') {
             toast.textContent = '👥 双竜契約対戦 (PvP) モードに切り替えました！';
           } else {
