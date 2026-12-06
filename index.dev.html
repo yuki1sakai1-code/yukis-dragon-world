@@ -599,6 +599,29 @@
     </footer>
   </div>
 
+  <!-- Start Demo Prompt Modal -->
+  <div id="start-demo-modal" class="modal-backdrop start-demo-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="start-demo-title">
+    <div class="modal-card start-demo-card gothic-stone-panel">
+      <button type="button" id="btn-start-demo-close" class="start-demo-close" aria-label="閉じる" title="閉じて自分で対局を始める">✕</button>
+      <div class="start-demo-badge">DRACONIC SANCTUM • AUTO DEMO</div>
+      <h2 class="modal-title" id="start-demo-title">CPUによる対戦デモを見ますか？</h2>
+      <p class="modal-subtitle start-demo-desc">
+        石造ドラゴン同士が自律して激突する<br />
+        <strong>「🤖 AI vs AI 自動対局」</strong>を観戦できます。<br />
+        開始時にCPU同士の対戦デモをご覧になりますか？
+      </p>
+      <div class="start-demo-actions">
+        <button type="button" id="btn-start-watch-demo" class="gothic-btn gold-btn start-demo-btn-primary">
+          🤖 AI vs AI 自動対局（デモを見る）
+        </button>
+        <button type="button" id="btn-start-play-self" class="gothic-btn start-demo-btn-secondary">
+          ⚔️ 自分で対局を始める
+        </button>
+      </div>
+      <p class="start-demo-hint">※ デモ観戦中も「🛡️ 対戦サポート」からいつでも通常対局へ戻せます</p>
+    </div>
+  </div>
+
   <!-- Dragon Ascension (Promotion) Modal -->
   <div id="promotion-modal" class="modal-backdrop hidden">
     <div class="modal-card gothic-stone-panel">

@@ -237,6 +237,7 @@ class WizardsChessApp {
     // Clocks (seconds)
     this.clocks = { w: 600, b: 600 };
     this.lastClockTick = performance.now();
+    this.startDemoPromptOpen = false;
 
     // Mobile capability detection to constrain WebGL VRAM & post-processing overhead (prevents iOS Safari Jetsam crashes)
     const isCoarsePointer = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
@@ -1579,6 +1580,8 @@ class WizardsChessApp {
       }
 
       updateProgress(96, '双覇王古竜の決戦局面へ召喚中 (土台なし・マス接地)...');
+      this.clocks = { w: 600, b: 600 };
+      this.lastClockTick = performance.now();
       this.syncBoardFromFEN();
       this.updateHUD();
 
@@ -1586,6 +1589,7 @@ class WizardsChessApp {
       setTimeout(() => {
         const overlay = document.getElementById('loading-overlay');
         if (overlay) overlay.classList.add('fade-out');
+        this._showStartDemoModal();
       }, 250);
     } catch (err) {
       console.error('Initialization error:', err);
@@ -1593,6 +1597,7 @@ class WizardsChessApp {
       setTimeout(() => {
         const overlay = document.getElementById('loading-overlay');
         if (overlay) overlay.classList.add('fade-out');
+        this._showStartDemoModal();
       }, 500);
     }
 
@@ -3249,6 +3254,9 @@ class WizardsChessApp {
     this._syncAiVsAiButtons = syncAiVsAiButtons;
 
     const applyGameMode = (modeVal, showToast = true) => {
+      if (this.startDemoPromptOpen) {
+        this._closeStartDemoModal();
+      }
       this.gameMode = modeVal;
       const topSel = document.getElementById('game-mode-select');
       const mobSel = document.getElementById('mobile-game-mode-select');
@@ -3302,6 +3310,34 @@ class WizardsChessApp {
     document.getElementById('btn-ai-vs-ai')?.addEventListener('click', () => {
       const nextMode = this.gameMode === 'ava' ? 'pva' : 'ava';
       applyGameMode(nextMode);
+    });
+
+    const startDemoModal = document.getElementById('start-demo-modal');
+    document.getElementById('btn-start-watch-demo')?.addEventListener('click', () => {
+      this.sfx.playSelect();
+      this._closeStartDemoModal();
+      applyGameMode('ava');
+    });
+    document.getElementById('btn-start-play-self')?.addEventListener('click', () => {
+      this.sfx.playSelect();
+      this._closeStartDemoModal();
+      const toast = document.getElementById('status-toast');
+      if (toast) {
+        toast.textContent = '⚔️ 対古竜導師AI (PvE) で対局を開始します！白竜石のドラゴンを選択してください。';
+      }
+    });
+    document.getElementById('btn-start-demo-close')?.addEventListener('click', () => {
+      this._closeStartDemoModal();
+    });
+    startDemoModal?.addEventListener('click', (e) => {
+      if (e.target === startDemoModal) {
+        this._closeStartDemoModal();
+      }
+    });
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && this.startDemoPromptOpen) {
+        this._closeStartDemoModal();
+      }
     });
 
     syncAiVsAiButtons();
@@ -3458,6 +3494,7 @@ class WizardsChessApp {
       this.updateHUD();
       this._resetInspector();
       document.getElementById('gameover-modal')?.classList.add('hidden');
+      this._closeStartDemoModal();
       this._maybeTriggerAITurn();
     };
 
@@ -4023,10 +4060,32 @@ class WizardsChessApp {
     });
   }
 
+  _showStartDemoModal() {
+    if (this._startDemoShownOnce) return;
+    this._startDemoShownOnce = true;
+    const modal = document.getElementById('start-demo-modal');
+    if (!modal || this.gameMode === 'ava') return;
+    modal.classList.remove('hidden');
+    this.startDemoPromptOpen = true;
+    this.clocks = { w: 600, b: 600 };
+    this.lastClockTick = performance.now();
+    const wEl = document.getElementById('clock-white');
+    const bEl = document.getElementById('clock-black');
+    if (wEl) wEl.textContent = '10:00';
+    if (bEl) bEl.textContent = '10:00';
+  }
+
+  _closeStartDemoModal() {
+    const modal = document.getElementById('start-demo-modal');
+    if (modal) modal.classList.add('hidden');
+    this.startDemoPromptOpen = false;
+    this.lastClockTick = performance.now();
+  }
+
   _updateClocks(now) {
     const dt = (now - this.lastClockTick) / 1000;
     this.lastClockTick = now;
-    if (this.chess.isGameOver()) return;
+    if (this.chess.isGameOver() || this.startDemoPromptOpen) return;
 
     const turn = this.chess.turn();
     this.clocks[turn] = Math.max(0, this.clocks[turn] - dt);
